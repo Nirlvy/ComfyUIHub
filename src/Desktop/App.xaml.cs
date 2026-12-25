@@ -6,6 +6,9 @@ namespace Hub;
 
 public partial class App : Application
 {
+    public static string Version => typeof(App).Assembly.GetName().Version!.ToString(3);
+    public static string PlatformVersion => Version + " · Windows x64";
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);

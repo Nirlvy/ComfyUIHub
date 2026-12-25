@@ -4,13 +4,9 @@
     xmlns:local="clr-namespace:Hub"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <UserControl.Resources>
-        <Style x:Key="Tile" TargetType="Border">
-            <Setter Property="BorderBrush" Value="#DBE4ED"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Background" Value="White"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="17,12"/>
-            <Setter Property="Margin" Value="0,0,0,10"/>
+        <Style x:Key="Tile" TargetType="Border" BasedOn="{StaticResource Surface}">
+            <Setter Property="Padding" Value="18,14"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
         </Style>
         <Style x:Key="Muted" TargetType="TextBlock">
             <Setter Property="Foreground" Value="#49637B"/>
@@ -33,7 +29,7 @@
             </DockPanel>
             <ProgressBar x:Name="Progress" IsIndeterminate="True" Height="3" Margin="0,6,0,0" Visibility="Collapsed"/>
             <TextBlock x:Name="State" Style="{StaticResource Muted}" Margin="0,3,0,6" MaxHeight="64"/>
-            <Border x:Name="Job" Style="{StaticResource Tile}" Background="#F2F8FF" Visibility="Collapsed">
+            <Border x:Name="Job" Style="{StaticResource Tile}" Background="#EEF6FF" BorderBrush="#C2DCF6" Visibility="Collapsed">
                 <StackPanel>
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -162,7 +158,7 @@
                 <StackPanel x:Name="Installer">
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                         <RadioButton x:Name="InstallTab" GroupName="maintenance" Style="{StaticResource SectionTab}" Content="基础环境" Checked="MaintenanceTab"/>
-                        <RadioButton x:Name="AssetsTab" GroupName="maintenance" Style="{StaticResource SectionTab}" Content="本机版本" Checked="MaintenanceTab"/>
+                        <RadioButton x:Name="AssetsTab" GroupName="maintenance" Style="{StaticResource SectionTab}" Content="资源仓库" Checked="MaintenanceTab"/>
                     </StackPanel>
                     <local:ResourcePanel x:Name="Assets" Visibility="Collapsed"/>
                     <StackPanel x:Name="Installation">
@@ -225,21 +221,19 @@
                         <StackPanel>
                             <DockPanel Margin="0,0,0,11">
                                 <ui:Button x:Name="LaunchButton" DockPanel.Dock="Right" Visibility="Collapsed" Click="Launch"/>
-                                <ui:Button DockPanel.Dock="Right" Content="检查依赖" Click="CheckInstalled" Margin="8,0,0,0"/>
-                                <ui:Button DockPanel.Dock="Right" Content="本机快照" Click="Backup" Margin="8,0,0,0"/>
-                                <ui:Button x:Name="NewWorkspace" Content="复制工作区" DockPanel.Dock="Right" Click="AddWorkspace" Margin="8,0,0,0"/>
+                                <ui:Button x:Name="NewWorkspace" Content="复制工作区" Icon="{ui:SymbolIcon Copy20}" DockPanel.Dock="Right" Click="AddWorkspace" Margin="8,0,0,0"/>
                                 <ComboBox x:Name="Workspaces" Visibility="Collapsed" DisplayMemberPath="Name" SelectionChanged="Changed"/>
                                 <TextBlock Text="当前环境" Style="{StaticResource Section}"/>
                             </DockPanel>
                             <TextBlock x:Name="ActiveInfo" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="LocalInfo" Style="{StaticResource Muted}" Margin="0,6,0,10"/>
+                            <TextBlock x:Name="LocalInfo" Style="{StaticResource Muted}" Margin="0,6,0,12"/>
                             <WrapPanel>
-                                <ui:Button Content="输入" Tag="input" Click="OpenDirectory" Margin="0,0,7,4"/>
-                                <ui:Button Content="输出" Tag="output" Click="OpenDirectory" Margin="0,0,7,4"/>
-                                <ui:Button Content="工作流" Tag="workflows" Click="OpenDirectory" Margin="0,0,7,4"/>
-                                <ui:Button Content="插件目录" Tag="plugins" Click="OpenDirectory" Margin="0,0,7,4"/>
-                                <ui:Button Content="运行日志" Click="ViewLog" Margin="0,0,7,4"/>
-                                <ui:Button Content="当前版本目录" Tag="version" Click="OpenDirectory" Margin="0,0,7,4"/>
+                                <ui:Button Content="输入" Icon="{ui:SymbolIcon FolderArrowLeft20}" Tag="input" Click="OpenDirectory" Margin="0,0,8,5"/>
+                                <ui:Button Content="输出" Icon="{ui:SymbolIcon FolderArrowRight20}" Tag="output" Click="OpenDirectory" Margin="0,0,8,5"/>
+                                <ui:Button Content="工作流" Icon="{ui:SymbolIcon Flow20}" Tag="workflows" Click="OpenDirectory" Margin="0,0,8,5"/>
+                                <ui:Button Content="插件目录" Icon="{ui:SymbolIcon PuzzlePiece20}" Tag="plugins" Click="OpenDirectory" Margin="0,0,8,5"/>
+                                <ui:Button Content="运行日志" Icon="{ui:SymbolIcon DocumentText20}" Click="ViewLog" Margin="0,0,8,5"/>
+                                <ui:Button Content="当前版本目录" Icon="{ui:SymbolIcon FolderOpen20}" Tag="version" Click="OpenDirectory" Margin="0,0,8,5"/>
                             </WrapPanel>
                         </StackPanel>
                     </Border>

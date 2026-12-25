@@ -256,7 +256,9 @@ public partial class MainWindow
         var target = Path.GetFullPath("build/checks/工作区验收");
         await LoadLibrary(target);
         if (report == null) throw new InvalidDataException(Status.Text + WorkspaceView.State.Text);
-        if (mode == "studio")
+        if (mode is "resources" or "resources-apply")
+            await RepositorySmoke(Capture, mode == "resources-apply");
+        else if (mode == "studio")
             await StudioSmoke(Capture);
         else if (mode == "copy")
             await CheckCreation(Capture);

@@ -33,7 +33,9 @@ def current(item):
 data = run("list")
 source = next(w for w in data["workspaces"] if w["name"] == "图片创作")
 before = current(source)
-runtime = ws.find(data["groups"], before["group"])
+control = next(w for w in data["workspaces"] if w["name"] == "稳定环境")
+runtime = ws.find(data["groups"], current(control)["group"])
+assert runtime["source"] == "ComfyUI " + bootstrap.CORE
 settings = dict(device="cpu", python="3.13.17", torch="2.9.1")
 rejected("install", "不能更改", name="无效", template="clean", plan=dict(plugins=["ComfyUI-GGUF"]), **settings)
 rejected("install", "只允许复制", name="无效", template="common", share=True, **settings)

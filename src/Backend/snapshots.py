@@ -3,9 +3,10 @@ from pathlib import Path
 import hashlib
 import json
 import shutil
-import tempfile
+import transactions
 import time
 import zipfile
+from archive_io import Budget
 
 from downloads import directory, matches
 from inventory import local
@@ -57,7 +58,8 @@ def save(store, item, revision, title, manual=False, skip=None, recovery=False, 
     ws.checked(folder)
     bootstrap.session.status("保存快照", title)
     try:
-        unchanged = ws.matches_revision(folder, revision, skip)
+        before = {}
+        unchanged = ws.matches_revision(folder, revision, skip, cache=before)
     except (ValueError, OSError):
         if recovery:
             return None
@@ -68,16 +70,19 @@ def save(store, item, revision, title, manual=False, skip=None, recovery=False, 
             return None
         raise ValueError("当前工作区有未记录的文件变化，已保留原文件并停止操作。请检查插件，或从快照恢复。")
     files = files_for(folder, skip)
-    signature, size = ws.fingerprint(files)
+    signature, size = ws.fingerprint(files, before)
     ws.require(size <= 8 * 1024**3 and len(files) <= 180000, "快照超过本地归档上限，请先检查插件目录中的模型和缓存")
     root = directory(store / "snapshots")
     output = root / (signature + ".zip")
+    # Identical workspaces can race to commit or abandon the same file.
+    if hasattr(bootstrap.session, "locks"):
+        bootstrap.session.locks.enter_context(transactions.source_lock(store, signature, bootstrap.session.checkpoint))
     records = item.setdefault("snapshots", [])
     previous = next((s for s in records if s["content"] == signature), None)
     if previous and matches(output, previous["digest"]):
         digest = previous["digest"]
     else:
-        with tempfile.TemporaryDirectory(dir=root) as tmp:
+        with transactions.stage(store) as tmp:
             archive = Path(tmp) / "snapshot.zip"
             with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=3, strict_timestamps=False) as z:
                 for i, (name, path) in enumerate(sorted(files.items())):
@@ -85,11 +90,21 @@ def save(store, item, revision, title, manual=False, skip=None, recovery=False, 
                         bootstrap.session.checkpoint()
                     info = zipfile.ZipInfo(name)
                     info.compress_type = zipfile.ZIP_DEFLATED
-                    info.file_size = path.stat().st_size
+                    expected, info.file_size = before[path]
+                    written = 0
+                    digesting = hashlib.sha256()
                     with z.open(info, "w") as out, path.open("rb") as source:
-                        shutil.copyfileobj(source, out, 1024**2)
-            ws.require(ws.fingerprint(files_for(folder, skip))[0] == signature
-                       and ws.matches_revision(folder, revision, skip),
+                        while chunk := source.read(1024**2):
+                            written += len(chunk)
+                            ws.require(written <= info.file_size, "保存期间文件大小发生变化，请重新保存。")
+                            digesting.update(chunk)
+                            out.write(chunk)
+                            if written > 1024**2:
+                                bootstrap.session.checkpoint()
+                    ws.require(digesting.digest() == expected, "保存期间工作区发生变化，请重新保存。")
+            after = {}
+            ws.require(ws.fingerprint(files_for(folder, skip), after)[0] == signature
+                       and ws.matches_revision(folder, revision, skip, cache=after),
                        "保存期间工作区发生变化，请在任务结束后重试")
             digest = sources.file_digest(archive)
             if not previous and output.exists():
@@ -110,6 +125,7 @@ def save(store, item, revision, title, manual=False, skip=None, recovery=False, 
 
 def _indicators(state, rev):
     result = {f"仓库 · {k}": v for k, v in state.get("bindings", {}).items()}
+    result.update({f"手动要求 · {k}": v for k, v in rev.get("requested", {}).items()})
     result.update({f"锁定 · {k}": "已锁定" for k in state.get("locked", [])})
     result.update({f"保护{'插件' if k.startswith('plugin:') else '包'} · {k.split(':', 1)[-1]}": "已保护"
                    for k in state.get("protected", ws.protected_defaults(rev))})
@@ -221,6 +237,7 @@ def restore(store, folder, item, data, identity):
     bootstrap.session.status("核对快照", snapshot["title"])
     ws.require(matches(archive, snapshot["digest"]), "快照归档已缺失或校验失败，已保留当前版本。")
     shared = ws.paths(store, group)
+    budget = Budget(8 * 1024**3)
     with zipfile.ZipFile(archive) as z:
         for i, (member, parts) in enumerate(sources.members(z, 8 * 1024**3, 180000)):
             if i % 100 == 0:
@@ -229,7 +246,7 @@ def restore(store, folder, item, data, identity):
             path = folder.joinpath(*parts)
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("xb") as out, z.open(member) as src:
-                shutil.copyfileobj(src, out)
+                budget.copy(src, out, member.file_size, bootstrap.session.checkpoint)
     (folder / "ComfyUI/custom_nodes").mkdir(exist_ok=True)
     ws.require(ws.fingerprint(files_for(folder))[0] == key and ws.matches_revision(folder, original),
                "快照解压内容未通过校验，已保留当前版本。")

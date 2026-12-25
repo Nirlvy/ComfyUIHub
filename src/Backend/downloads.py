@@ -112,6 +112,7 @@ class Downloads:
         self.tick = time.monotonic()
         self.last = 0
         self.files = set()
+        self.saved_wheels = {}
         self.created_layers = []
         self.created_snapshots = []
 
@@ -151,7 +152,7 @@ class Downloads:
 
     def transfer(self, item, source, url, part, size, opener):
         start = part.stat().st_size if part.exists() else 0
-        headers = {"Accept-Encoding": "identity", "User-Agent": "ComfyUI-Hub/0.5"}
+        headers = {"Accept-Encoding": "identity", "User-Agent": "ComfyUI-Hub/0.7"}
         if start:
             headers["Range"] = f"bytes={start}-"
         self.status("连接中", item, source, start, size)
@@ -191,7 +192,7 @@ class Downloads:
                     out.write(chunk)
                     self.status("下载中", item, source, count, total, False, len(chunk))
                     elapsed = time.monotonic() - window
-                    if source in ("清华 TUNA", "上海交大") and elapsed >= 15 and total - count > 4 * 1024**2:
+                    if not source_zip and source != "官方" and elapsed >= 15 and total - count > 4 * 1024**2:
                         if (count - baseline) / elapsed < 128 * 1024:
                             raise SlowMirror()
                         baseline, window = count, time.monotonic()
@@ -243,8 +244,9 @@ class Downloads:
             self.status("来源不可用", item, source)
         raise ValueError(f"{item} 下载失败 · {error}。请检查网络、代理或下载源后重试。")
 
-    def packages(self, packages):
-        root = directory(self.store / "downloads")
+    def packages(self, packages, *, retain=False):
+        import transactions
+        root = directory(self.store / ("wheels" if retain else "downloads"))
         self.total += len(packages)
         def get(entry):
             name, pkg = entry
@@ -254,9 +256,13 @@ class Downloads:
             if not re.fullmatch("[a-f0-9]{64}", pkg["sha256"]):
                 raise ValueError("下载摘要无效")
             target = directory(root / pkg["sha256"]) / filename
-            path = self.fetch(name, pkg["url"], pkg["sha256"], target, pkg.get("size", 0))
+            with transactions.source_lock(self.store, pkg["sha256"], self.checkpoint):
+                path = self.fetch(name, pkg["url"], pkg["sha256"], target, pkg.get("size", 0))
             with self.lock:
-                self.files.add(path)
+                if retain:
+                    self.saved_wheels[pkg["sha256"]] = dict(pkg, name=name, filename=filename, size=path.stat().st_size)
+                else:
+                    self.files.add(path)
                 self.completed += 1
             self.status("校验通过", name)
             return name, path

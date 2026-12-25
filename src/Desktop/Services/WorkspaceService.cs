@@ -12,7 +12,7 @@ public sealed record WorkspaceRequest(string Parent, string Action, string? Name
     string? Python = null, string? Torch = null, NetworkSettings? Network = null,
     string? Component = null, string? Repo = null, string? Ref = null, string? Local = null,
     string? Review = null, bool? Locked = null, string? Job = null, string? Template = null,
-    string? Note = null, BatchChoice[]? Choices = null, WorkflowTarget? Workflow = null);
+    string? Note = null, BatchChoice[]? Choices = null, WorkflowTarget? Workflow = null, string? Artifact = null);
 public sealed record NetworkSettings(string Mode, string Proxy, string? Task = null,
     string[]? PypiMirrors = null, string[]? TorchMirrors = null);
 public sealed record Transfer(string Stage, string Item, string Source, long Offset, long Size,
@@ -20,7 +20,8 @@ public sealed record Transfer(string Stage, string Item, string Source, long Off
 
 public sealed record RuntimeGroup(string Id, string Name, string Source, string Python, string Torch,
     string PythonId, string TorchId, string CommonId, PlanOptions Plan, Dictionary<string, string> Packages,
-    long SharedBytes, string? AddonsId, long AddonsBytes, string? Device, SourcePin? CorePin = null, string? Family = null)
+    long SharedBytes, string? AddonsId, long AddonsBytes, string? Device, SourcePin? CorePin = null, string? Family = null,
+    bool Variant = false)
 {
     public string Core => CorePin?.Label ?? Source.Replace("ComfyUI ", "v");
     public string Label => $"Python {Python}  ·  PyTorch {Torch}" +
@@ -28,8 +29,11 @@ public sealed record RuntimeGroup(string Id, string Name, string Source, string 
 }
 public sealed record Revision(string Id, string Group, string Path, PlanOptions Plan, Dictionary<string, string> Packages,
     string Created, long PrivateBytes, string Manifest, Dictionary<string, SourcePin> Sources, string? Reason,
-    TrialResult? Trial = null)
+    TrialResult? Trial = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RevisionId = null,
+    Dictionary<string, string>? Requested = null)
 {
+    [JsonIgnore] public string Declaration => RevisionId ?? Id;
     public string Label => $"{Created}   {Reason?.Replace("切换基础组", "切换运行环境") ?? "历史版本"}";
 }
 public sealed record WorkspaceItem(string Id, string Name, string Current, Revision[] Versions, LocalSnapshot[]? Snapshots,
@@ -86,14 +90,48 @@ public sealed record BatchPackage(string Name, string Version, bool Added, long 
 public sealed record BatchReview(string Id, BatchPlugin[] Plugins, BatchPackage[] Packages, string[] Warnings,
     string[] Issues, long DownloadBytes, long Required);
 public sealed record CacheInfo(int Files, long Size, int Partial);
+public sealed record PackageDelta(string Name, string Before, string After, bool Cached)
+{
+    [JsonIgnore] public string Summary => string.IsNullOrEmpty(After) ? "移出  " + Before :
+        (Before.Length == 0 ? "新增  " : Before + "  →  ") + After + (Cached ? "    本地复用" : "");
+}
+public sealed record PackageReview(string Id, string Name, string Request, string Installed, string Target,
+    bool Shared, bool Remove, string[] Owners, PackageDelta[] Changes, long DownloadBytes, long Required,
+    string[] Possible);
+public sealed record RepositoryItem(string Kind, string Key, string Name, string Version, string Origin, long Size,
+    string[] Current, string[] History, string[] Snapshots, string[] Protected, bool Bundled, bool Removable,
+    bool SharedArchive = false)
+{
+    [JsonIgnore] public string InUse => Current.Length > 0 ? string.Join("、", Current) :
+        History.Length > 0 || Snapshots.Length > 0 ? "仅历史引用" : "未选用";
+    [JsonIgnore] public string State => Bundled ? "随附" : Protected.Length > 0 ? "已保留" :
+        Removable ? "可移除" : Size > 0 ? "已入库" : Key.Length > 0 ? "归档缺失" : "已安装";
+    [JsonIgnore] public string SizeText => Size == 0 ? "—" : Package.FormatSize(Size);
+    [JsonIgnore] public string VersionText => Version == "本地副本" && Key.Length > 8 ? "本地 · " + Key[..8] : Version;
+    [JsonIgnore] public string References => $"{History.Length} / {Snapshots.Length}";
+}
+public sealed record RepositoryInfo(RepositoryItem[] Items, int Pending);
 public sealed record QueryResult(ReleaseOption[]? Options, string? Warning, MatchInfo[]? Matches,
-    ChangeReview? Review, CacheInfo? Cache, BatchReview? Batch = null, SnapshotCheck? SnapshotCheck = null);
+    ChangeReview? Review, CacheInfo? Cache, BatchReview? Batch = null, SnapshotCheck? SnapshotCheck = null,
+    PackageReview? Package = null, RepositoryInfo? Repository = null);
 public sealed record Catalog(RuntimeGroup[] Groups, WorkspaceItem[] Workspaces,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] QueryResult? Result = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Receipts = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Receipts = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, SourcePin>? Cores = null);
 
 internal static class WorkspaceService
 {
+    internal static Transfer? ProgressLine(string line)
+    {
+        if (!line.StartsWith("@hub ", StringComparison.Ordinal)) return null;
+        try
+        {
+            var value = JsonSerializer.Deserialize<Transfer>(line[5..], Scanner.Json);
+            return value is { Stage: not null, Item: not null, Source: not null } ? value : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
     public static async Task<Catalog> Execute(WorkspaceRequest request, CancellationToken ct, Func<Transfer, Task> publish)
     {
         var parent = Scanner.CheckedPath(request.Parent);
@@ -131,8 +169,7 @@ internal static class WorkspaceService
             child.StandardInput.Close();
             while (await child.StandardError.ReadLineAsync(ct) is { } line)
             {
-                if (line.StartsWith("@hub ", StringComparison.Ordinal) &&
-                    JsonSerializer.Deserialize<Transfer>(line[5..], Scanner.Json) is { } update)
+                if (ProgressLine(line) is { } update)
                     await publish(update);
                 else if (error.Length < 16384) error.AppendLine(line);
             }

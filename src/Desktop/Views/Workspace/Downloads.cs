@@ -68,15 +68,22 @@ public partial class WorkspacePage
         if (complete) retryRequest = null;
     }
 
+    internal static void PublishCommand(string path, string state)
+    {
+        // No reader can see a partially written command. Repeated cancel is idempotent.
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".new";
+        using (var file = File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            file.Write(Encoding.ASCII.GetBytes(state));
+        try { File.Move(temp, path, true); }
+        finally { File.Delete(temp); }
+    }
+
     private bool Signal(string state)
     {
         if (control == null) return false;
         try
         {
-            // Publish only a complete command, and never write through an existing link.
-            using (var file = File.Open(control + ".new", FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                file.Write(Encoding.ASCII.GetBytes(state));
-            File.Move(control + ".new", control, true);
+            PublishCommand(control, state);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

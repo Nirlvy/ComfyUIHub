@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media.Animation;
 
 namespace Hub;
 
@@ -33,6 +34,10 @@ public partial class TrialDrawer : UserControl
         completedId = null;
         cancelled = false;
         Scroll.ScrollToHome();
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        var slide = new DoubleAnimation(26, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        BeginAnimation(OpacityProperty, fade);
+        SheetOffset.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, slide);
         CloseButton.Focus();
     }
 
@@ -330,8 +335,7 @@ public partial class TrialDrawer : UserControl
         {
             try
             {
-                using var control = new FileStream(previewControl, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                control.Write("cancel"u8);
+                WorkspacePage.PublishCommand(previewControl, "cancel");
             }
             catch (Exception ex) { Warn(ex.Message); return; }
         }

@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>ComfyUI.Hub</AssemblyName>
     <RootNamespace>Hub</RootNamespace>
-    <Version>0.6.2</Version>
+    <Version>0.7.0</Version>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
     <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>

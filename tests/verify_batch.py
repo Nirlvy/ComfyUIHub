@@ -16,6 +16,7 @@ import snapshots
 import sources
 import trial_server
 import trials
+import transactions
 import updates
 import workspace as ws
 
@@ -137,12 +138,12 @@ class Batch(unittest.TestCase):
 
     def test_live_lock_allows_review_but_never_trial(self):
         self.write_db()
-        (self.store / ("active-" + self.item["id"] + ".lock")).touch()
         before = self.db.read_bytes()
         job = dict(self.request, action="batch-review", choices=[self.plugin("A")], workflow=self.flow)
-        plan = ws.action(job)["result"]["batch"]
-        self.assertRaisesRegex(ValueError, "正在运行", ws.action,
-                               dict(self.request, action="trial", name="copy", review=plan["id"]))
+        with transactions.active(self.store, self.item["id"]):
+            plan = ws.action(job)["result"]["batch"]
+            self.assertRaisesRegex(ValueError, "正在运行", ws.action,
+                                   dict(self.request, action="trial", name="copy", review=plan["id"]))
         self.assertEqual(self.db.read_bytes(), before)
 
     def test_reject_duplicate_name_and_invalid_job(self):

@@ -139,6 +139,11 @@ public partial class SnapshotPanel : UserControl
         Message.Visibility = Show(text.Length != 0);
     }
 
+    internal void OpenComposer()
+    {
+        if (CanWrite) New(this, new());
+    }
+
     private void New(object sender, RoutedEventArgs e)
     {
         Composer.Visibility = Visibility.Visible;

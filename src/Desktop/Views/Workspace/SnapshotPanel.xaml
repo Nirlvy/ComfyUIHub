@@ -76,9 +76,13 @@
                                 <DockPanel ToolTip="{Binding Label}">
                                     <ui:SymbolIcon Symbol="History20" VerticalAlignment="Top" Margin="0,2,9,0"/>
                                     <StackPanel>
-                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
-                                        <TextBlock Text="{Binding When}" Style="{StaticResource Caption}" Margin="0,6,0,5"/>
-                                        <TextBlock Text="{Binding Kind}" Foreground="#466582" FontSize="12"/>
+                                        <DockPanel>
+                                            <Border DockPanel.Dock="Right" Background="#E6F0FB" CornerRadius="4" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Kind}" Foreground="#2F5B88" FontSize="11.5"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding When}" Style="{StaticResource Caption}" FontSize="12" Margin="0,5,0,0"/>
                                     </StackPanel>
                                 </DockPanel>
                             </DataTemplate>
@@ -139,14 +143,16 @@
                                                         </ControlTemplate>
                                                     </ToggleButton.Template>
                                                 </ToggleButton>
-                                                <TextBlock Text="{Binding Detail}" Margin="18,8,12,12" LineHeight="22">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                                                <Border Margin="16,4,16,12" Padding="12,9" CornerRadius="7" Background="{StaticResource HubCardSubtleBg}" BorderBrush="{StaticResource HubBorderSubtle}" BorderThickness="1">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
                                                             <Setter Property="Visibility" Value="Collapsed"/>
                                                             <Style.Triggers><DataTrigger Binding="{Binding IsChecked, ElementName=Toggle}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
                                                         </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" Foreground="#27405A"
+                                                               FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontSize="12.5" LineHeight="22"/>
+                                                </Border>
                                             </StackPanel>
                                         </Border>
                                     </DataTemplate>

@@ -1,0 +1,62 @@
+<UserControl x:Class="Hub.PackageDrawer" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Background="#4813273B" KeyboardNavigation.TabNavigation="Cycle">
+    <Border Width="512" Background="White" HorizontalAlignment="Right" CornerRadius="12,0,0,12">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="28" ShadowDepth="6" Direction="225" Opacity="0.22" Color="#0C1F36"/>
+        </Border.Effect>
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="24,16,18,16">
+                <ui:Button x:Name="Dismiss" DockPanel.Dock="Right" Icon="{ui:SymbolIcon Dismiss20}" Padding="7"
+                           Click="Exit" ToolTip="关闭 (Esc)" Appearance="Transparent"/>
+                <TextBlock x:Name="Heading" Text="按包名安装" VerticalAlignment="Center" FontSize="22" FontWeight="SemiBold"/>
+            </DockPanel>
+            <Border DockPanel.Dock="Bottom" BorderBrush="#DBE4ED" BorderThickness="0,1,0,0" Background="#F5F8FC" Padding="18,15">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <ui:Button x:Name="SaveOnly" Content="仅下载到仓库" Click="Download" Margin="0,0,10,0" Visibility="Collapsed"/>
+                    <ui:Button x:Name="Back" Content="取消" Click="Exit" Margin="0,0,10,0" MinWidth="82" HorizontalContentAlignment="Center"/>
+                    <ui:Button x:Name="Next" Click="Proceed" Content="预览变更" Appearance="Primary" MinWidth="116" HorizontalContentAlignment="Center"/>
+                </StackPanel>
+            </Border>
+            <ScrollViewer x:Name="Sheet" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="24,0,20,20">
+                    <Border Background="#EAF3FF" Padding="14,12" CornerRadius="8">
+                        <StackPanel>
+                            <DockPanel>
+                                <TextBlock Text="仅当前工作区" Foreground="#005B9F" DockPanel.Dock="Right" Margin="10,0,0,0"/>
+                                <TextBlock x:Name="Target" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <TextBlock x:Name="Runtime" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="Prompt" Text="包名与版本条件" FontWeight="SemiBold" Margin="0,22,0,8"/>
+                    <ui:TextBox x:Name="Input" MaxLength="180" PlaceholderText="例如 humanize 或 humanize==4.12.0"
+                                KeyDown="InputKey" TextChanged="Edit" ClearButtonEnabled="True"/>
+                    <TextBlock x:Name="Guide" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,8,0,0" LineHeight="21"/>
+                    <ProgressBar x:Name="Busy" Height="3" Margin="0,20,0,0" Visibility="Collapsed" IsIndeterminate="True"/>
+                    <TextBlock x:Name="Status" TextWrapping="Wrap" LineHeight="22" Margin="0,12,0,0" Visibility="Collapsed"/>
+                    <StackPanel x:Name="ReviewArea" Visibility="Collapsed">
+                        <TextBlock x:Name="Headline" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap" Margin="0,18,0,6"/>
+                        <TextBlock x:Name="Ownership" TextWrapping="Wrap" LineHeight="21" Style="{StaticResource Caption}" Margin="0,0,0,12"/>
+                        <Border x:Name="ChangeList" Style="{StaticResource Surface}" Padding="12,4">
+                            <ItemsControl x:Name="Changes">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,8">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Summary}" Foreground="#005B9F" Margin="12,0,0,0"/>
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                        <TextBlock x:Name="Totals" Margin="0,10,0,0" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
+                        <Border CornerRadius="7" Padding="13,11" Background="#F0F6F3" Margin="0,16,0,0">
+                            <TextBlock x:Name="Impact" TextWrapping="Wrap" LineHeight="22" Foreground="#115B49"/>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</UserControl>

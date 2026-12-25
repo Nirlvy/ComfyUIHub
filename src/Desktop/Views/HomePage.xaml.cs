@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace Hub;
 
@@ -46,24 +47,38 @@ public partial class HomePage : UserControl
             ClearRecent();
             Title.Text = "创建第一个工作区";
             State.Text = "首次使用";
+            StateDot.Fill = new SolidColorBrush(Color.FromRgb(0, 103, 192));
+            StateBadge.Background = new SolidColorBrush(Color.FromRgb(216, 235, 252));
+            State.Foreground = new SolidColorBrush(Color.FromRgb(32, 74, 115));
             Summary.Text = "选择一个只读模板，确认硬件推荐后创建可编辑的副本。";
             PythonStatus.Text = host.PythonSummary;
             Welcome.IsEnabled = !host.Running && host.ReadError == null;
         }
         else
         {
-            if (revision != workspace.Current)
+            var active = workspace.Active.Sources["ComfyUI"].Label;
+            var versions = (cat.Cores?.Values.Select(pin => pin.Label) ?? cat.Groups.Select(g => g.Core))
+                .Prepend(active).Distinct().ToArray();
+            bool switched = revision != workspace.Current;
+            if (switched)
             {
                 revision = workspace.Current;
                 ReloadRecent();
-                var active = workspace.Active.Sources["ComfyUI"].Label;
-                Core.ItemsSource = cat.Groups.Select(g => g.Core).Prepend(active).Distinct().ToArray();
-                Core.SelectedItem = active;
                 Notice.Text = "";
+            }
+            if (switched || !Core.Items.Cast<string>().SequenceEqual(versions))
+            {
+                var chosen = Core.SelectedItem as string;
+                Core.ItemsSource = versions;
+                Core.SelectedItem = !switched && chosen != null && versions.Contains(chosen) ? chosen : active;
             }
             Title.Text = workspace.Name;
             Title.ToolTip = workspace.Name;
-            State.Text = host.IsServing(workspace.Id) ? "当前工作区   ·   正在运行" : "当前工作区   ·   未启动";
+            bool serving = host.IsServing(workspace.Id);
+            State.Text = serving ? "当前工作区   ·   正在运行" : "当前工作区   ·   未启动";
+            StateDot.Fill = serving ? new SolidColorBrush(Color.FromRgb(18, 138, 87)) : new SolidColorBrush(Color.FromRgb(110, 134, 158));
+            StateBadge.Background = serving ? new SolidColorBrush(Color.FromRgb(218, 245, 234)) : new SolidColorBrush(Color.FromRgb(220, 234, 248));
+            State.Foreground = serving ? new SolidColorBrush(Color.FromRgb(7, 106, 81)) : new SolidColorBrush(Color.FromRgb(36, 74, 112));
             int plugins = workspace.Active.Sources.Count - 1;
             int packages = workspace.Active.Packages.Count + runtime.Packages.Count;
             Summary.Text = $"Python {runtime.Python}    ·    PyTorch {runtime.Torch}\n" +

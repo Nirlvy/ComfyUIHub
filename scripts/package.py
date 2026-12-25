@@ -46,6 +46,8 @@ with tempfile.TemporaryDirectory(dir=checks, prefix="离线 解压 ") as directo
     install = Path(directory) / app.name
     assert {p.name for p in install.iterdir()} == expected
     for file in ("analysis/workspace.py", "analysis/bootstrap.py", "analysis/wheels.json",
+                 "analysis/catalog.py", "analysis/resources.py", "analysis/packages.py",
+                 "analysis/transactions.py", "analysis/archive_io.py",
                  "analysis/downloads.py", "analysis/releases.py", "analysis/updates.py", "analysis/inventory.py",
                  "analysis/snapshots.py", "analysis/sources.py", "analysis/trials.py", "analysis/trial_server.py",
                  "runtime/python.zip", "runtime/python312.zip", "runtime/core.zip",
@@ -65,6 +67,14 @@ with tempfile.TemporaryDirectory(dir=checks, prefix="离线 解压 ") as directo
                              capture_output=True, timeout=80, encoding="utf-8")
     assert listing.returncode == 0, listing.stderr
     assert json.loads(listing.stdout) == {"groups": [], "workspaces": []}
+    resources = subprocess.run([exe, "--workspace"], cwd=directory, env=env,
+                               input=json.dumps({"action": "resources", "parent": str(install)}),
+                               capture_output=True, timeout=80, encoding="utf-8")
+    assert resources.returncode == 0, resources.stderr
+    repo = json.loads(resources.stdout)["result"]["repository"]
+    assert {r["name"] for r in repo["items"]} == {"ComfyUI", "ComfyUI-GGUF", "ComfyUI-Custom-Scripts"}
+    assert all(r["size"] > 0 and r["bundled"] and not r["removable"] for r in repo["items"])
+    assert repo["pending"] == 0
     assert not (install / "ComfyUI-HubData").exists()
     if len(sys.argv) == 1:
         pending.replace(archive)

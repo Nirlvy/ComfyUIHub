@@ -11,8 +11,11 @@ internal record Gpu(string Name, int MemoryMiB, string Driver, int Compute);
 internal record HardwareReport(string Cpu, long Ram, string[] Adapters, Gpu[] Nvidia, int Cuda, string? Warning)
 {
     public static string Version(int n) => $"{n / 10}.{n % 10}";
+    private static int DeviceVersion(string? device) =>
+        device is { Length: 5 } && device.StartsWith("cu", StringComparison.Ordinal) &&
+        int.TryParse(device.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : 0;
     public static string Label(string device) => device == "cpu" ? "CPU" :
-        "CUDA " + Version(int.Parse(device[2..], CultureInfo.InvariantCulture));
+        DeviceVersion(device) is > 0 and var version ? "CUDA " + Version(version) : "未知构建";
 
     public string RecommendedDevice =>
         new[] { "cu130", "cu128", "cu126" }.FirstOrDefault(d => Incompatible(d) == null) ?? "cpu";
@@ -20,9 +23,11 @@ internal record HardwareReport(string Cpu, long Ram, string[] Adapters, Gpu[] Nv
     public string? Incompatible(string device)
     {
         if (device == "cpu") return null;
+        int version = DeviceVersion(device);
+        if (version == 0) return "无法识别所选的 CUDA 构建，请重新选择。";
         if (Nvidia.Length == 0) return "未检测到可核验的 NVIDIA 显卡和驱动。";
         if (Cuda == 0) return "无法确认驱动支持的 CUDA 版本。";
-        if (Cuda < int.Parse(device[2..], CultureInfo.InvariantCulture))
+        if (Cuda < version)
             return $"当前驱动报告的 CUDA 上限为 {Version(Cuda)}，低于所选版本。";
         if (Nvidia.All(g => g.Compute < 75)) return "当前显卡架构未在 Hub 的推荐范围内。";
         if (device == "cu126" && Nvidia.All(g => g.Compute >= 100 || g.Compute < 75))

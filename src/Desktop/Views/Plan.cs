@@ -111,6 +111,7 @@ public partial class MainWindow
             active = null;
             Planner.IsEnabled = Refresh.IsEnabled = true;
             Busy.Visibility = Visibility.Collapsed;
+            if (last is { } next && report == null) _ = RefreshSelection(next);
         }
     }
 

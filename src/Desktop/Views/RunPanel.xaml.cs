@@ -22,6 +22,7 @@ public partial class RunPanel : UserControl
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly ConcurrentQueue<string> pending = new();
     private readonly Queue<string> recent = new();
+    private string transient = "";
     private StreamWriter? log;
     private string directory = "", address = "";
     private bool requested, stopping, ready;
@@ -73,16 +74,42 @@ public partial class RunPanel : UserControl
     private void Flush()
     {
         Elapsed.Text = watch.Elapsed.ToString(@"hh\:mm\:ss");
+        string progress = Volatile.Read(ref transient);
+        LiveProgress.Text = progress;
+        LiveProgress.Visibility = progress.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (pending.IsEmpty) return;
+        var appended = new StringBuilder();
+        int dropped = 0;
+        double offset = Output.VerticalOffset;
+        int start = Output.SelectionStart, count = Output.SelectionLength;
         while (pending.TryDequeue(out string? line))
         {
-            if (recent.Count >= 2000) recent.Dequeue();
+            if (recent.Count >= 2000)
+            {
+                string expired = recent.Dequeue();
+                if (ShowLine(expired)) dropped += expired.Length + Environment.NewLine.Length;
+            }
             recent.Enqueue(line);
+            if (ShowLine(line)) appended.AppendLine(line);
             if (log != null)
                 try { log.WriteLine(line); }
                 catch (IOException ex) { Foot.Text = "磁盘日志写入失败。" + ex.Message; CloseLog(); }
         }
-        Redraw();
+        if (dropped > 0 && dropped > Output.Text.Length)
+        {
+            Redraw();
+            return;
+        }
+        if (dropped > 0)
+        {
+            Output.Select(0, dropped);
+            Output.SelectedText = "";
+        }
+        if (appended.Length != 0) Output.AppendText(appended.ToString());
+        if (dropped > 0 || count > 0)
+            Output.Select(Math.Max(0, start - dropped), Math.Clamp(start + count - dropped, 0, count));
+        if (Follow.IsChecked == true && count == 0) Output.ScrollToEnd();
+        else Output.ScrollToVerticalOffset(offset);
     }
 
     private void CloseLog()
@@ -92,20 +119,24 @@ public partial class RunPanel : UserControl
         log = null;
     }
 
-    private void Redraw()
+    private bool ShowLine(string line)
     {
         bool Match(string line, string key) => line.Contains(key, StringComparison.OrdinalIgnoreCase);
-        bool ShowLine(string line) => Match(line, Filter.Text) && Level.SelectedIndex switch
+        return Match(line, Filter.Text) && Level.SelectedIndex switch
         {
             1 => new[] { "error", "warning", "failed", "exception", "失败", "异常" }.Any(s => Match(line, s)),
             2 => Match(line, "custom_nodes") || Match(line, "import ") || Match(line, "插件"),
             _ => true
         };
+    }
+
+    private void Redraw()
+    {
         if (Output != null)
         {
             double offset = Output.VerticalOffset;
             int start = Output.SelectionStart, count = Output.SelectionLength;
-            Output.Text = string.Join(Environment.NewLine, recent.Where(ShowLine));
+            Output.Text = string.Concat(recent.Where(ShowLine).Select(s => s + Environment.NewLine));
             if (count > 0 && start + count <= Output.Text.Length) Output.Select(start, count);
             if (Follow.IsChecked == true && count == 0) Output.ScrollToEnd();
             else Output.ScrollToVerticalOffset(offset);
@@ -139,6 +170,8 @@ public partial class RunPanel : UserControl
         ready = requested = false;
         address = directory = "";
         recent.Clear();
+        Output.Clear();
+        Volatile.Write(ref transient, "");
         Filter.Clear();
         Level.SelectedIndex = 0;
         Follow.IsChecked = true;
@@ -159,7 +192,7 @@ public partial class RunPanel : UserControl
             State("正在检查工作区");
             if (page.Item?.Current != workspace.Current) throw new InvalidOperationException("工作区版本已变化，请从首页重新启动。");
             string guard = Path.Combine(page.Library, "ComfyUI-HubData", "active-" + workspace.Id + ".lock");
-            try { lease = new FileStream(guard, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose); }
+            try { lease = AcquireLease(guard); }
             catch (IOException ex) { throw new IOException("工作区正由其他实例使用，请先停止对应服务。", ex); }
             if (!await page.Apply(page.ForCurrent("verify"), "工作区验证通过"))
                 throw new InvalidOperationException(page.State.Text);
@@ -218,14 +251,51 @@ public partial class RunPanel : UserControl
         }
     }
 
-    private async Task Pump(StreamReader stream)
+    internal static FileStream AcquireLease(string path)
     {
-        while (await stream.ReadLineAsync().ConfigureAwait(false) is { } line)
+        var entry = new FileInfo(path);
+        if (entry.LinkTarget != null || (entry.Exists && entry.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+            throw new InvalidDataException("工作区锁文件包含链接，请核对目录。");
+        return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+    }
+
+    private Task Pump(StreamReader stream) =>
+        ReadTerminal(stream, line =>
         {
             if (line.Contains("custom_nodes", StringComparison.OrdinalIgnoreCase) && !ready)
                 _ = Dispatcher.InvokeAsync(() => { if (Phase == "正在启动") State("正在加载插件"); });
             Append(line);
+        }, text => Volatile.Write(ref transient, TerminalEscapes().Replace(text, "")));
+
+    // A terminal carriage return rewrites one line. Retain the final progress value and normal CRLFs.
+    internal static async Task ReadTerminal(TextReader stream, Action<string> output, Action<string> progress)
+    {
+        char[] buffer = new char[4096];
+        var line = new StringBuilder();
+        bool returned = false;
+        int count;
+        while ((count = await stream.ReadAsync(buffer.AsMemory()).ConfigureAwait(false)) != 0)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                char ch = buffer[i];
+                if (ch == '\n')
+                {
+                    output(line.ToString());
+                    line.Clear();
+                    returned = false;
+                    progress("");
+                    continue;
+                }
+                if (returned && ch != '\r') line.Clear();
+                returned = ch == '\r';
+                if (!returned) line.Append(ch);
+                if (line.Length >= 32768) { output(line.ToString()); line.Clear(); }
+            }
+            if (line.Length > 0) progress(line.ToString());
         }
+        if (line.Length > 0) output(line.ToString());
+        progress("");
     }
 
     internal async Task<bool> StopWithConfirmation(string action)

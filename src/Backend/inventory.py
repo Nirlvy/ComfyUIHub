@@ -323,6 +323,9 @@ class Inventory:
                 if name not in self.installed:
                     raise ValueError("指定的额外包不在安装记录中")
                 self.roots.append(("额外保留", Requirement(name), "用户选择"))
+        else:
+            for line in getattr(self, "manual", {}).values():
+                self.roots.append(("手动安装", Requirement(line), "工作区"))
         self.plugins_from(self.core / "custom_nodes", selected=selected)
         if selected is not None and {p["name"] for p in self.plugins if p["enabled"]} != selected:
             raise ValueError("所选插件不存在或已停用，请重新盘点")

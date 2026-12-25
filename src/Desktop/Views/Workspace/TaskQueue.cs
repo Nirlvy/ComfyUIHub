@@ -99,6 +99,10 @@ public partial class WorkspacePage
             "trial" => ($"副本试装  ·  {r.Name}", $"来自 {workspace}，安装后启动临时服务验证节点和选项"),
             "restore" => ($"恢复快照  ·  {workspace}", r.Name ?? "恢复为独立的新版本"),
             "plugins" => ($"安装插件  ·  {workspace}", plugins),
+            "package-apply" => ($"Python 包  ·  {workspace}", r.Name ?? "应用已确认的包变更"),
+            "package-add" => ($"下载 Python 包  ·  {r.Name}", $"按「{workspace}」的运行环境解析，仅保存到资源仓库"),
+            "core-add" => ($"下载本体  ·  {r.Ref}", "保存到资源仓库，保留工作区当前选择"),
+            "plugin-add" => ($"下载插件  ·  {r.Component}", r.Repo + "   " + r.Ref),
             "switch" => ($"切换运行环境  ·  {workspace}", group),
             _ => ($"版本变更  ·  {workspace}", r.Name ?? "已确认的工作区变更")
         };
@@ -115,8 +119,8 @@ public partial class WorkspacePage
                 x.Status is "处理中" or "等待中" or "待恢复" && x.Request.Action == "install" &&
                 string.Equals(x.Request.Name, request.Name, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("已有同名安装任务，请在下载中心继续或移除旧记录。");
-            if (request.Action == "change" && queue.Entries.Any(x =>
-                x.Status is "处理中" or "等待中" or "待恢复" && x.Request.Action == "change" &&
+            if (request.Action is "change" or "package-apply" && queue.Entries.Any(x =>
+                x.Status is "处理中" or "等待中" or "待恢复" && x.Request.Action is "change" or "package-apply" &&
                 x.Request.Workspace == request.Workspace && x.Request.Expected == request.Expected))
                 throw new InvalidDataException("此工作区已有待应用的版本变更，请先在下载中心处理，再预览下一项。");
             bool start = !onlyQueue && !Running && !draining && !Checking;

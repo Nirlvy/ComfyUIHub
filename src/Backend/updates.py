@@ -5,14 +5,17 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
+from packaging.requirements import Requirement
 
 import bootstrap
 from downloads import directory, matches
 from inventory import Inventory
 import releases
+import resources
 from releases import CORE, require
 import snapshots
 import sources
+import transactions
 import workspace as ws
 
 
@@ -43,15 +46,18 @@ def target_repo(item, group, rev, name, requested):
 def core_versions(groups, group):
     family = group.get("family", group["id"])
     return [(g, g.get("corePin") or releases.pin(CORE)) for g in groups
-            if g.get("family", g["id"]) == family]
+            if g.get("family", g["id"]) == family
+            and g.get("variant", False) == group.get("variant", False)]
 
 
 def available(store, data, item, group, name, repo):
     if name == CORE:
-        local = [source for _, source in core_versions(data["groups"], group)]
+        local = list(data.get("cores", {}).values()) or [source for _, source in core_versions(data["groups"], group)]
     else:
         local = [pin for rev in item["versions"] if (pin := rev["sources"].get(name))
                  and pin["repo"] == repo and pin["commit"]]
+        local += [entry["pin"] for entry in data.get("pluginArchives", {}).values()
+                  if entry["name"] == name and entry["pin"]["repo"] == repo and entry["pin"]["commit"]]
     try:
         result = releases.options(store, name, repo)
     except ValueError as error:
@@ -75,10 +81,20 @@ def plugin_files(path):
     return ws.tree(path)
 
 
+def same_content(left, right):
+    if left.stat().st_size != right.stat().st_size:
+        return False
+    with left.open("rb") as first, right.open("rb") as second:
+        while chunk := first.read(1024 * 1024):
+            if chunk != second.read(len(chunk)):
+                return False
+        return not second.read(1)
+
+
 def differences(before, after):
     added, removed = sorted(after.keys() - before.keys()), sorted(before.keys() - after.keys())
     changed = [n for n in sorted(before.keys() & after.keys())
-               if before[n].read_bytes() != after[n].read_bytes()]
+               if not same_content(before[n], after[n])]
     files = [f"{mark}  {n}" for mark, names in (("改", changed), ("增", added), ("删", removed))
              for n in names[:30]]
     return dict(added=len(added), removed=len(removed), changed=len(changed), files=files)
@@ -96,6 +112,8 @@ def review(store, data, request):
     name = request["component"]
     core = name == CORE
     local = request.get("local")
+    artifact = request.get("artifact")
+    require(not artifact or (not local and not core), "请只选择一种插件来源。")
     if not core:
         releases.component(name)
     require(name not in item.get("locked", []), "该组件已锁定。请先解锁再更换版本。")
@@ -112,20 +130,32 @@ def review(store, data, request):
     require(name in pins or not previous.exists() or adopt, "目录中存在同名文件，请先核对。")
     suggestion = ""
     reuse = None
-    if local:
+    if artifact:
+        pin = resources.plugin_source(data, artifact, name)
+        suggestion = data.get("pluginArchives", {}).get(artifact, {}).get("suggestion", "")
+        bound = item.get("bindings", {}).get(name)
+        if name in pins:
+            bound = bound or pins[name].get("repo")
+        require(not bound or bound == pin["repo"], "仓库来源与工作区关联不同，请先核对插件的仓库。")
+        archive = releases.saved_archive(store, name, pin)
+    elif local:
         pin, archive, suggestion = sources.from_local(store, local, name)
     else:
         repo = target_repo(item, group, prev, name, request.get("repo"))
         ref = request.get("ref") or ""
         if core:
+            ref = "v" + ref if ref and not ref.startswith("v") else ref
             reuse = next(((g, p) for g, p in core_versions(data["groups"], group) if p["label"] == ref), None)
         if reuse:
             pin = reuse[1]
             require(pin["repo"] == repo, "本机本体来源与所选仓库不符。")
+        elif core and (pin := resources.core_source(data, ref)):
+            archive = releases.saved_archive(store, name, pin)
         else:
             pin, archive = releases.github_source(store, name, repo, ref)
     old = pins.get(name)
-    require(not old or not old["commit"] or old["commit"] != pin["commit"] or old["repo"] != pin["repo"],
+    require(not old or old["digest"] != pin["digest"] and (
+            not old["commit"] or old["commit"] != pin["commit"] or old["repo"] != pin["repo"]),
             "该版本已在当前工作区使用。")
     with tempfile.TemporaryDirectory(dir=store) as tmp:
         if reuse:
@@ -149,14 +179,18 @@ def review(store, data, request):
             wheels = {}
             warning = "本机已有该版本的运行环境，确认后将核验并复用，无需重复下载。"
         else:
-            wheels = sources.resolve(store, group["python"], python, deps, installed, group["packages"], core)
-    if old and old["kind"] == "手动导入":
+            fixed = group["packages"].keys() | prev.get("requested", {}).keys()
+            wheels = sources.resolve(store, group["python"], python, deps, installed, fixed, core,
+                                     catalog=data, runtime=group)
+            if any(p.get("filename") for p in wheels.values()):
+                warning += " 已找到与当前环境兼容的仓库安装包，可离线复用。"
+    if old and old["kind"] == "手动导入" and pin["kind"] != "手动导入":
         warning += " 新版将使用上游文件，本地副本保存在更新前快照中。"
     if name.lower().endswith(".py") and not local:
         warning += " 只更新仓库根目录下的同名脚本，不安装仓库内的其他文件。"
     plan = dict(workspace=item["id"], expected=prev["id"], component=name, source=pin, wheels=wheels,
                 reuse=reuse[0]["id"] if reuse else None, adopt=adopt,
-                suggestion=(suggestion or hint) if local else "", original=old,
+                suggestion=(suggestion or hint) if pin["kind"] == "手动导入" else "", original=old,
                 bindings=item.get("bindings", {}).get(name))
     identity = save_plan(store, plan)
     packages = [f"{n}    {installed.get(n, '新增')} → {p['version']}" for n, p in sorted(wheels.items())]
@@ -166,7 +200,7 @@ def review(store, data, request):
                     for n in sorted(installed.keys() | target.keys()) if installed.get(n) != target.get(n)]
     return dict(review=dict(id=identity, component=name, source=pin, suggestion=plan["suggestion"],
                             original=old, warning=warning.strip(), packages=packages,
-                            downloadBytes=sum(p["size"] for p in wheels.values()), **changes))
+                            downloadBytes=sum(p["size"] for p in wheels.values() if not p.get("filename")), **changes))
 
 
 def save_plan(store, plan):
@@ -246,7 +280,7 @@ def new_core_group(store, group_dir, groups, group, shared, plan, archive):
     old = ws.checked(store / "groups" / group["id"] / CORE)
     require(ws.fingerprint(ws.tree(old))[0] == group["template"], "运行环境模板已变化，已停止操作")
     core = group_dir / CORE
-    with tempfile.TemporaryDirectory(dir=store) as tmp:
+    with transactions.stage(store) as tmp:
         stage = Path(tmp)
         sources.extract(archive, stage / CORE)
         verified_core(stage / CORE, tag)
@@ -287,12 +321,32 @@ def copy_plugin(directory, dest, plugin):
         ws.copy_files(ws.tree(origin), dest / plugin)
 
 
+def compatible_group(store, groups, target, source, pending):
+    """Changing Python or Torch must not implicitly change the selected ComfyUI release."""
+    require(not target.get("variant"), "请选择基础运行环境，独立依赖只随原工作区版本恢复。")
+    existing = next((g for g, pin in core_versions(groups, target) if pin == source), None)
+    if existing:
+        return existing
+    shared = ws.paths(store, target)
+    archive = releases.saved_archive(store, CORE, source)
+    with transactions.stage(store) as tmp:
+        core = Path(tmp) / CORE
+        sources.extract(archive, core)
+        verified_core(core, source["label"])
+        deps, _, _ = sources.declarations(core, CORE, target["python"])
+        wheels = sources.resolve(store, target["python"], shared[0] / "python.exe", deps, target["packages"],
+                                 target["packages"], True)
+    group = new_core_group(store, pending.allocate("groups"), groups, target, shared,
+                           dict(source=source, wheels=wheels), archive)
+    groups.append(group)
+    return group
+
+
 def switch_group(store, folder, old_group, group, prev, locked):
     """Keep selected code and configuration, resolve its private packages for the new Python."""
     pins = releases.defaults(old_group, prev)
     target_core = group.get("corePin") or releases.pin(CORE)
-    require(CORE not in locked or pins[CORE] == target_core, "本体已锁定，目标运行环境的本体版本不同。")
-    pins[CORE] = target_core
+    require(pins[CORE] == target_core, "本体版本不匹配，请先准备兼容的运行环境。")
     old = ws.checked(store / "versions" / prev["id"])
     require(ws.matches_revision(old, prev), "工作区已被修改，请先核对。")
     template = ws.checked(store / "groups" / group["id"] / CORE)
@@ -326,12 +380,12 @@ def switch_group(store, folder, old_group, group, prev, locked):
     if pins.get("ComfyUI-GGUF") == releases.pin("ComfyUI-GGUF"):
         wheels.update({k: v for k, v in bootstrap.LOCK[group["python"]]["plugins"].items() if k not in available})
         available.update({k: v["version"] for k, v in wheels.items()})
-    deps = []
+    deps = [Requirement(prev.get("requested", {}).get(n, n)) for n in plan["extra"]]
     for name in names:
         deps.extend(sources.declarations(nodes / name, name, group["python"])[0])
     wheels.update(sources.resolve(store, group["python"], shared[0] / "python.exe", deps,
                                   available, group["packages"], False))
-    with tempfile.TemporaryDirectory(dir=store) as tmp:
+    with transactions.stage(store) as tmp:
         staged = Path(tmp) / "private"
         staged.mkdir()
         if reusable:
@@ -349,6 +403,32 @@ def switch_group(store, folder, old_group, group, prev, locked):
     stamp, size = ws.manifest(folder)
     return dict(id=folder.name, group=group["id"], plan=plan, packages=packages, manifest=stamp,
                 privateBytes=size, path=str(folder), created=snapshots.now(), sources=pins, reason="切换运行环境")
+
+
+def reusable_combination(store, item, groups, prev, change):
+    """A verified physical combination may be selected only for the very same logical declaration."""
+    if change["component"] != CORE or not change.get("reuse"):
+        return None
+    def user_files(path):
+        files = snapshots.preferences(path)
+        config = "ComfyUI/custom_nodes/ComfyUI-Custom-Scripts/pysssss.json"
+        if (path / config).is_file():
+            files[config] = path / config
+        return ws.fingerprint(files)
+    logical = prev.get("revisionId", prev["id"])
+    for v in item["versions"]:
+        if (v.get("revisionId", v["id"]) != logical or v["group"] != change["reuse"] or
+                v["sources"][CORE] != change["source"] or v.get("requested") != prev.get("requested")):
+            continue
+        try:
+            path = ws.checked(store / "versions" / v["id"])
+            if not ws.matches_revision(path, v) or user_files(path) != user_files(store / "versions" / prev["id"]):
+                continue
+        except (OSError, ValueError):
+            continue
+        ws.verify_revision(store, ws.find(groups, v["group"]), v)
+        return v
+    return None
 
 
 def apply_change(store, folder, group_dir, groups, group, prev, plan):
@@ -397,7 +477,7 @@ def apply_change(store, folder, group_dir, groups, group, prev, plan):
         local_plan["plugins"] = sorted(set(local_plan["plugins"]) | {name})
     combined = ws.merge_plan(group["plan"], local_plan)
     current = packages_at(old / "venv/Lib/site-packages", group["python"])
-    with tempfile.TemporaryDirectory(dir=store) as tmp:
+    with transactions.stage(store) as tmp:
         updates = prepared_wheels(Path(tmp) / "packages", shared[0], group["python"],
                                   {} if core_change else plan["wheels"])
         overlay = Overlay(folder, group, [*shared, current.site], updates)

@@ -8,9 +8,7 @@
             <ResourceDictionary Source="Workspace/WorkflowArt.xaml"/>
             <ResourceDictionary Source="Vista.xaml"/>
         </ResourceDictionary.MergedDictionaries>
-        <Style x:Key="Pane" TargetType="Border">
-            <Setter Property="CornerRadius" Value="10"/><Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="BorderBrush" Value="#DFE5EB"/><Setter Property="Background" Value="White"/>
+        <Style x:Key="Pane" TargetType="Border" BasedOn="{StaticResource Surface}">
             <Setter Property="Padding" Value="20,17"/><Setter Property="Margin" Value="0,0,0,12"/>
         </Style>
         <Style x:Key="Caption" TargetType="TextBlock">
@@ -42,14 +40,19 @@
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="70*"/><ColumnDefinition Width="30*"/></Grid.ColumnDefinitions>
                 <StackPanel Margin="27,18,8,18" VerticalAlignment="Center">
-                    <TextBlock x:Name="State" Foreground="#29527A" Text="首次使用" FontWeight="SemiBold" FontSize="13"/>
+                    <Border x:Name="StateBadge" HorizontalAlignment="Left" CornerRadius="11" Background="#D8EBFC" Padding="10,4">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="StateDot" Width="7" Height="7" Fill="#29527A" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock x:Name="State" Foreground="#204A73" Text="首次使用" FontWeight="SemiBold" FontSize="12.5"/>
+                        </StackPanel>
+                    </Border>
                     <TextBlock x:Name="Title" Text="创建第一个工作区" TextTrimming="CharacterEllipsis" FontSize="26" FontWeight="SemiBold" Margin="0,8,0,7"/>
                     <ComboBox x:Name="Work" DisplayMemberPath="Name" Margin="-6,4,0,3" Style="{StaticResource TitlePicker}" FontSize="27"
                               HorizontalAlignment="Left" SelectionChanged="ChooseWorkspace" AutomationProperties.Name="工作区"/>
-                    <TextBlock x:Name="Summary" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" LineHeight="19"/>
-                    <StackPanel x:Name="LaunchRow" Orientation="Horizontal" Margin="0,14,0,0">
+                    <TextBlock x:Name="Summary" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" LineHeight="20"/>
+                    <StackPanel x:Name="LaunchRow" Orientation="Horizontal" Margin="0,15,0,0">
                         <ui:Button x:Name="Launch" Content="启动 ComfyUI" Click="LaunchClick" Appearance="Primary" Padding="19,9" Icon="{ui:SymbolIcon Play20}"/>
-                        <ui:Button Content="检查工作流" Click="Workflows" Padding="17,9" Margin="10,0,0,0" Icon="{ui:SymbolIcon DocumentSearch20}"/>
+                        <ui:Button Content="检查工作流" Click="Workflows" Padding="17,9" Margin="10,0,0,0" Background="#E6FFFFFF" BorderBrush="#BBD3EB" Icon="{ui:SymbolIcon DocumentSearch20}"/>
                     </StackPanel>
                 </StackPanel>
             </Grid>
@@ -95,10 +98,12 @@
                     </StackPanel>
                     <StackPanel Grid.Column="2">
                         <TextBlock Text="注意力后端" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
-                        <DockPanel MinHeight="34">
-                            <ui:Button DockPanel.Dock="Right" Content="启动参数" Click="OpenArgs" Appearance="Transparent" Foreground="#0067C0" Padding="6,4" Margin="4,0,0,0"/>
-                            <TextBlock x:Name="Attention" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                        </DockPanel>
+                        <Border Background="{StaticResource HubCardSubtleBg}" BorderBrush="{StaticResource HubBorder}" BorderThickness="1" CornerRadius="6" MinHeight="34" Padding="10,0,4,0">
+                            <DockPanel>
+                                <ui:Button DockPanel.Dock="Right" Content="参数" Click="OpenArgs" Appearance="Transparent" BorderThickness="0" Foreground="{StaticResource HubAccent}" Padding="8,4" Margin="4,0,0,0" ToolTip="配置启动参数与注意力后端"/>
+                                <TextBlock x:Name="Attention" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{StaticResource HubTextPrimary}"/>
+                            </DockPanel>
+                        </Border>
                     </StackPanel>
                 </Grid>
                 <TextBlock x:Name="RunHint" Style="{StaticResource Caption}" Margin="0,10,0,0" Visibility="Collapsed"/>
@@ -148,18 +153,16 @@
         <Border Style="{StaticResource Pane}">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button Content="环境维护" Click="OpenEnvironment" Margin="0,0,8,0" Appearance="Transparent" Foreground="{StaticResource HubAccent}"/>
                     <ui:Button Content="软件目录" Tag="root" Click="OpenFolder" Margin="0,0,8,0" Icon="{ui:SymbolIcon Folder20}"/>
                     <ui:Button Content="模型目录" Tag="models" Click="OpenFolder" Icon="{ui:SymbolIcon Folder20}"/>
                 </StackPanel>
-                <Border VerticalAlignment="Center" Width="38" Height="38" Margin="0,0,13,0" CornerRadius="8" Background="#E3F1FF">
+                <Border VerticalAlignment="Center" Width="38" Height="38" Margin="0,0,13,0" CornerRadius="9" Background="#E3F1FF">
                     <ui:SymbolIcon Symbol="DeveloperBoard24" Foreground="#0067C0" FontSize="20"/>
                 </Border>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
                     <TextBlock x:Name="Adapter" Text="正在检测硬件…" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                    <DockPanel Margin="0,4,0,0">
-                        <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center"><Hyperlink Click="OpenEnvironment" Foreground="#0067C0" TextDecorations="None" FontSize="13">环境维护</Hyperlink></TextBlock>
-                        <TextBlock x:Name="Hardware" Foreground="#506378" FontSize="12.5" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
-                    </DockPanel>
+                    <TextBlock x:Name="Hardware" Foreground="#506378" FontSize="12.5" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
                 </StackPanel>
             </DockPanel>
         </Border>
