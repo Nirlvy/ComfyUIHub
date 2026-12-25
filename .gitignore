@@ -1,0 +1,41 @@
+# Local compilers, generated binaries, acceptance libraries and release archives
+.tools/
+build/
+dist/
+本机试用/
+测试样本/
+bin/
+obj/
+.vs/
+__pycache__/
+*.user
+
+# Local application data
+ComfyUI-HubData/
+HubSettings.json
+HubTasks.json
+*.sqlite*
+*.log
+*.py[cod]
+*.part
+/models/
+/workspaces/
+/input/
+/output/
+/*.json
+*.safetensors
+*.gguf
+*.whl
+*.zip
+*.pfx
+*.pem
+.env
+.env.*
+
+# Local development notes, research and historical mockups
+/STATUS.md
+/docs/history/
+/docs/research/
+/docs/design/
+/docs/功能规划.md
+/docs/技术实现方案.md
