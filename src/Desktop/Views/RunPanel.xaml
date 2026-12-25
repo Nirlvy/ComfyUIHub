@@ -30,9 +30,11 @@
             <ui:TextBox x:Name="Filter" PlaceholderText="搜索日志  (Ctrl + F)" ClearButtonEnabled="True"/>
         </DockPanel>
         <TextBlock x:Name="Foot" DockPanel.Dock="Bottom" Text="显示最近 2000 行，完整记录保存在工作区日志目录。" TextWrapping="Wrap" Margin="0,9,0,0" FontSize="12" Foreground="#506378"/>
+        <TextBlock x:Name="LiveProgress" DockPanel.Dock="Bottom" Visibility="Collapsed" FontFamily="Cascadia Mono,Consolas,Microsoft YaHei UI"
+                   FontSize="12" TextTrimming="CharacterEllipsis" Foreground="#005EAC" Margin="0,7,0,0"/>
         <Border CornerRadius="9" Background="#142031" BorderBrush="#24354D" BorderThickness="1" Padding="10,9">
             <TextBox x:Name="Output" Style="{x:Null}" FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontSize="13" Padding="6,4"
-                    Foreground="#DAE9FA" Background="#142031" BorderThickness="0" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
+                    Foreground="#DAE9FA" Background="#142031" BorderThickness="0" IsReadOnly="True" IsUndoEnabled="False" TextWrapping="Wrap" AcceptsReturn="True"
                     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" TextBlock.LineHeight="21">
                 <TextBox.Template><ControlTemplate TargetType="TextBox">
                     <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">

@@ -158,7 +158,7 @@
                 <StackPanel x:Name="Installer">
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                         <RadioButton x:Name="InstallTab" GroupName="maintenance" Style="{StaticResource SectionTab}" Content="基础环境" Checked="MaintenanceTab"/>
-                        <RadioButton x:Name="AssetsTab" GroupName="maintenance" Style="{StaticResource SectionTab}" Content="本机版本" Checked="MaintenanceTab"/>
+                        <RadioButton x:Name="AssetsTab" GroupName="maintenance" Style="{StaticResource SectionTab}" Content="资源仓库" Checked="MaintenanceTab"/>
                     </StackPanel>
                     <local:ResourcePanel x:Name="Assets" Visibility="Collapsed"/>
                     <StackPanel x:Name="Installation">

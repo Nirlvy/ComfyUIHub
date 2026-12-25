@@ -1,6 +1,7 @@
 """Short-lived ComfyUI health check. Never enqueue prompts, import a workflow, or open a browser."""
 import json
 from pathlib import Path
+import re
 import socket
 import subprocess
 import tempfile
@@ -10,6 +11,15 @@ import urllib.request
 import bootstrap
 from releases import require
 import workspace as ws
+
+
+def optional_flags(folder):
+    source = folder / "ComfyUI/comfy/cli_args.py"
+    if not source.is_file() or source.resolve() != source or source.stat().st_size > 1024**2:
+        return []
+    text = source.read_text(encoding="utf8", errors="replace")
+    return [flag for flag in ("--offline", "--disable-assets") if re.search(
+        r"""add_argument\s*\(\s*["']""" + re.escape(flag) + """["']""", text)]
 
 
 class LocalOnly(urllib.request.HTTPRedirectHandler):
@@ -90,8 +100,8 @@ def validate(folder, group, plan):
                    TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", MPLCONFIGDIR=str(base / "mpl"),
                    XDG_CACHE_HOME=str(base / "cache"), DO_NOT_TRACK="1", PYTHONUNBUFFERED="1")
         args = [folder / "venv/Scripts/python.exe", "-B", "-s", "-E", "-u", "-X", "utf8", "main.py",
-                "--listen", "127.0.0.1", "--port", str(port), "--disable-auto-launch", "--offline",
-                "--disable-assets", "--user-directory", str(user), "--input-directory", str(base / "input"),
+                "--listen", "127.0.0.1", "--port", str(port), "--disable-auto-launch", *optional_flags(folder),
+                "--user-directory", str(user), "--input-directory", str(base / "input"),
                 "--output-directory", str(base / "output"), "--temp-directory", str(base / "temp")]
         if group.get("device") == "cpu" or group["torch"].endswith("+cpu"):
             args.append("--cpu")

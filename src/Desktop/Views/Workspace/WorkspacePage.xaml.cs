@@ -30,6 +30,7 @@ public partial class WorkspacePage : UserControl
     private RuntimeGroup? Group => Groups.SelectedItem as RuntimeGroup;
     internal WorkspaceItem? Item => Workspaces.SelectedItem as WorkspaceItem;
     private Revision? Version => History.SelectedItem as Revision;
+    private WorkspaceItem? historyOwner;
     private Window Owner => Window.GetWindow(this);
 
     public WorkspacePage()
@@ -109,9 +110,12 @@ public partial class WorkspacePage : UserControl
             GroupInfo.Text = selected == null ? "" : $"{selected.Packages.Count} 个共享包   ·   {Package.FormatSize(selected.SharedBytes)}   ·   " +
                 $"{catalog.Workspaces.Count(w => w.Active.Group == selected.Id)} 个工作区选用。切换只影响当前工作区。";
         }
-        if (History.ItemsSource != ws?.Versions)
+        if (!ReferenceEquals(historyOwner, ws))
         {
-            History.ItemsSource = ws?.Versions;
+            historyOwner = ws;
+            // Core choices are launch combinations. One entry per actual workspace revision.
+            History.ItemsSource = ws?.Versions.GroupBy(v => v.Declaration)
+                .Select(g => g.FirstOrDefault(v => v.Id == ws.Current) ?? g.First()).ToArray();
             History.SelectedItem = ws?.Active;
         }
         VersionDetails();
@@ -124,9 +128,10 @@ public partial class WorkspacePage : UserControl
         // Switching Python never silently changes the chosen ComfyUI release or brings in
         // plugins inherited from another legacy workspace.
         Groups.ItemsSource = current == null ? Array.Empty<RuntimeGroup>() :
-            catalog.Groups.Where(g => g.Id == current.Id || g.Core == current.Core && g.Plan.Plugins.Length == 0)
+            catalog.Groups.Where(g => g.Id == current.Id || !g.Variant && g.Plan.Plugins.Length == 0)
                 .OrderByDescending(g => g.Id == current.Id)
-                .DistinctBy(g => (g.PythonId, g.TorchId, g.CommonId, g.AddonsId, Plugins: string.Join(",", g.Plan.Plugins))).ToArray();
+                .ThenByDescending(g => g.Core == current.Core)
+                .DistinctBy(g => (g.PythonId, g.TorchId, g.AddonsId, Plugins: string.Join(",", g.Plan.Plugins))).ToArray();
         Groups.SelectedItem = current;
         Gguf.IsChecked = CustomScripts.IsChecked = false;
     }
@@ -393,7 +398,7 @@ public partial class WorkspacePage : UserControl
     private async void SwitchGroup(object sender, RoutedEventArgs e)
     {
         if (Item == null || Group == null) return;
-        if (Confirm($"仅将「{Item.Name}」切换至「{Group.Label}」。保留现有插件源码。"
+        if (Confirm($"仅将「{Item.Name}」切换至「{Group.Label}」。保留当前本体和插件源码。"
             + "按目标 Python 核对依赖，必要时会下载新包。先前的环境会保留为快照。"))
             await Apply(ForCurrent("switch"), "运行环境已切换，其他工作区保持原版本。");
     }

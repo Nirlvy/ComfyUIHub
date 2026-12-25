@@ -1,4 +1,6 @@
 """Local workspace backend. Only the manager invokes this module after an explicit action."""
+from contextlib import ExitStack
+from copy import deepcopy
 import hashlib
 import json
 import os
@@ -13,9 +15,12 @@ import tempfile
 import time
 import uuid
 import zipfile
+from archive_io import Budget
 
 import bootstrap
 import releases
+import catalog
+import transactions
 from inventory import Inventory, local
 from packaging.utils import canonicalize_name, parse_wheel_filename
 from packaging.version import Version
@@ -93,16 +98,22 @@ def copy_files(files, dest, reuse=None):
     return linked
 
 
-def fingerprint(files):
+def fingerprint(files, cache=None):
     digest = hashlib.sha256()
     size = 0
     for index, name in enumerate(sorted(files)):
         if index % 256 == 0 and hasattr(bootstrap, "session"):
             bootstrap.session.checkpoint()
-        with files[name].open("rb") as f:
-            h = hashlib.file_digest(f, "sha256")
-            size += f.tell()
-        digest.update(name.encode("utf8") + b"\0" + h.digest())
+        path = files[name]
+        if cache is not None and path in cache:
+            value, count = cache[path]
+        else:
+            with path.open("rb") as f:
+                value, count = hashlib.file_digest(f, "sha256").digest(), f.tell()
+            if cache is not None:
+                cache[path] = value, count
+        size += count
+        digest.update(name.encode("utf8") + b"\0" + value)
     return digest.hexdigest(), size
 
 
@@ -117,8 +128,20 @@ def layer(store, kind, files, reuse=None):
     # Group labels and version strings are insufficient for modified builds.
     digest, size = fingerprint(files)
     dest = store / kind / digest
+    # Hold the lease only for identical layers, including commit/rollback. Unrelated workspaces
+    # can resolve, download and probe their own dependencies concurrently.
+    session = bootstrap.session
+    if hasattr(session, "locks"):
+        key = hashlib.sha256((kind + digest).encode()).hexdigest()
+        if key not in session.layer_keys:
+            session.locks.enter_context(transactions.source_lock(store, key, session.checkpoint))
+            session.layer_keys.add(key)
     if not dest.exists():
         temp = dest.parent / uid()
+        pending = getattr(bootstrap.session, "pending", None)
+        if pending:
+            pending.track(temp)
+            pending.track(dest)
         try:
             linked = copy_files(files, temp, reuse)
             require(fingerprint(tree(temp))[0] == digest, "共享文件在准备时发生变化")
@@ -356,6 +379,7 @@ def managed_inventory(folder):
     inv = Resolved(folder, group, shared, checked(folder / "venv/Lib/site-packages"))
     owner = next(item for item in data["workspaces"] if rev in item["versions"])
     inv.sources = releases.defaults(group, rev)
+    inv.manual = rev.get("requested", {})
     inv.bindings = owner.get("bindings", {}) if owner["current"] == rev["id"] else {}
     inv.measuring = True
     return inv
@@ -465,6 +489,7 @@ def wheel_target(path, previous):
 
 def install_wheel(path, dest):
     """Extract a private distribution without invoking pip or any install hooks."""
+    budget = Budget(512 * 1024**2)
     with zipfile.ZipFile(path) as wheel:
         infos = wheel.infolist()
         require(len(infos) <= 30000 and sum(i.file_size for i in infos) <= 512 * 1024**2, "wheel 超出本地更新限制")
@@ -482,7 +507,7 @@ def install_wheel(path, dest):
             target = dest.joinpath(*parts)
             target.parent.mkdir(exist_ok=True, parents=True)
             with target.open("xb") as output, wheel.open(item) as source:
-                shutil.copyfileobj(source, output)
+                budget.copy(source, output, item.file_size)
 
 
 def merge_plan(base, extra):
@@ -527,11 +552,11 @@ def synced_presets(files):
             yield from verified
 
 
-def matches_revision(folder, revision, skip_plugin=None):
-    return manifest(folder, skip_plugin, expected=revision["manifest"])[0] == revision["manifest"]
+def matches_revision(folder, revision, skip_plugin=None, *, cache=None):
+    return manifest(folder, skip_plugin, expected=revision["manifest"], cache=cache)[0] == revision["manifest"]
 
 
-def manifest(folder, skip_plugin=None, *, expected=None):
+def manifest(folder, skip_plugin=None, *, expected=None, cache=None):
     files = tree(folder / "venv")
     for name, path in tree(folder / "ComfyUI", CORE_SKIP - {"custom_nodes"}).items():
         if skip_plugin and (name == f"custom_nodes/{skip_plugin}" or name.startswith(f"custom_nodes/{skip_plugin}/")):
@@ -546,10 +571,10 @@ def manifest(folder, skip_plugin=None, *, expected=None):
     # complete cache at import, so accept their exact original fingerprint as well.
     synced = set(synced_presets(files))
     if not synced:
-        return fingerprint(files)
-    result = fingerprint({k: v for k, v in files.items() if k not in synced})
+        return fingerprint(files, cache)
+    result = fingerprint({k: v for k, v in files.items() if k not in synced}, cache)
     if expected is not None and result[0] != expected:
-        return fingerprint(files)
+        return fingerprint(files, cache)
     return result
 
 
@@ -560,7 +585,7 @@ def add_plugins(store, shared, target, site, names, installed, version):
     if "ComfyUI-GGUF" in names:
         extra = {k: v for k, v in bootstrap.LOCK[version]["plugins"].items() if k not in installed}
         if extra:
-            with tempfile.TemporaryDirectory(dir=store) as temp:
+            with transactions.stage(store) as temp:
                 inv = Inventory(Path(temp), version)
                 inv.site.mkdir(parents=True)
                 bootstrap.wheels(shared[0] / "python.exe", inv.site, extra)
@@ -577,7 +602,7 @@ def reusable_runtime(req, groups):
     return next((g for g in groups if g["python"] == version and g.get("device") == req.get("device")
                  and g["source"] == "ComfyUI " + bootstrap.CORE and g["packages"] == lock
                  and not g["plan"]["plugins"] and not g["plan"]["extra"] and not g.get("addonsId")
-                 and not g.get("corePin")), None)
+                 and not g.get("corePin") and not g.get("variant")), None)
 
 
 def duplicate(store, target, group, previous, *, trial_layers=None):
@@ -604,10 +629,10 @@ def install_group(store, folder, req, plan, groups):
     version = req["python"] = req.get("python") or bootstrap.PYTHON
     packages = bootstrap.resolve(version, req.get("torch") or "2.9.1", device)
     lock = {k: v["version"] for k, v in packages.items()}
-    previous = next((g for g in groups if g.get("device") == device and g["python"] == version
+    previous = next((g for g in groups if not g.get("variant") and g.get("device") == device and g["python"] == version
                      and g["source"] == "ComfyUI " + bootstrap.CORE
                      and all(g["packages"].get(k) == v for k, v in lock.items())), None)
-    with tempfile.TemporaryDirectory(dir=store) as working:
+    with transactions.stage(store) as working:
         stage = Path(working)
         if previous is None:
             versions = bootstrap.prepare(store, stage, device, plan["plugins"], version, packages)
@@ -685,8 +710,16 @@ def build(store, folder, group, plan, previous, wheel, adding=False):
 
 
 def read_catalog(conn):
-    data = conn.execute("SELECT body FROM catalog WHERE id=1").fetchone()
-    return json.loads(data[0]) if data else dict(groups=[], workspaces=[])
+    return catalog.read(conn)
+
+
+def hydrate(data, store):
+    for item in data["workspaces"]:
+        if "legacyAssets" not in item:
+            item["legacyAssets"] = legacy_assets(store, item)
+        if "protected" not in item:
+            item["protected"] = protected_defaults(find(item["versions"], item["current"]))
+    return data
 
 
 def find(rows, code):
@@ -749,6 +782,8 @@ def protection_keys(group, revision):
 def protect_change(item, groups, new_revision, action):
     """Protection guards removal, separately from version pinning. History is an explicit replacement."""
     keep = set(item.get("protected", protected_defaults(new_revision)))
+    if action == "rollback":
+        keep.update("package:" + k for k in new_revision.get("requested", {}))
     remaining = protection_keys(find(groups, new_revision["group"]), new_revision)
     missing = keep - remaining
     if missing and action not in ("rollback", "restore"):
@@ -769,9 +804,7 @@ def action(req):
             "请把完整程序解压到其他运行环境和管理库之外的本地目录")
     require(not req.get("source"), "安装使用 Hub 内置的发行清单")
     op = req["action"]
-    require(op in ("list", "install", "create", "clone", "plugins", "upgrade", "switch", "rollback", "verify",
-                   "releases", "search", "review", "change", "bind", "lock", "snapshot", "restore",
-                   "cache", "clear-cache", "batch-review", "trial", "snapshot-check", "protect"), "未知操作")
+    require(op in transactions.ALL, "未知操作")
     template = req.get("template")
     if template is not None:
         require(op == "install" and template in TEMPLATES and not req.get("share"), "内置模板只允许复制")
@@ -781,39 +814,48 @@ def action(req):
         req["plan"] = {"plugins": list(TEMPLATES[template])}
     bootstrap.session = bootstrap.Downloads(store, req.get("network"))
     db = store / "catalog.sqlite"
+    if not db.exists() and op in ("resources", "core-list"):
+        import resources
+        empty = dict(groups=[], workspaces=[])
+        if op == "resources":
+            return dict(empty, result=dict(repository=resources.inventory(store, empty)))
+        # An empty library does not need to exist for a public release list.
+        with tempfile.TemporaryDirectory(dir=parent) as tmp:
+            return dict(empty, result=releases.options(Path(tmp), releases.CORE, releases.pin(releases.CORE)["repo"]))
     if op == "cache" and not store.exists():
         return dict(groups=[], workspaces=[], result=dict(cache=cache_usage(store)))
     if op == "list" and not store.exists():
         return dict(groups=[], workspaces=[])
     if not store.exists():
-        require(op == "install", "请先安装 ComfyUI")
+        require(op in ("install", "core-add", "plugin-add", "plugin-import"), "请先安装 ComfyUI")
         store.mkdir()
     checked(store)
     require(local(db) and (db.exists() or not any(store.iterdir())), "ComfyUI-HubData 目录异常，请检查该目录中的 catalog.sqlite")
     if op == "list" and not db.exists():
         return dict(groups=[], workspaces=[])
-    conn = sqlite3.connect(db, timeout=1)
-    candidate = None
-    group_folder = None
-    original_layers = set()
-    try:
-        conn.execute("CREATE TABLE IF NOT EXISTS catalog(id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
-        if op not in ("list", "cache", "releases", "search", "snapshot-check"):
-            conn.execute("BEGIN IMMEDIATE")
-        data = read_catalog(conn)
+    with ExitStack() as locks:
+        bootstrap.session.locks = locks
+        bootstrap.session.layer_keys = set()
+        if op not in transactions.READ:
+            locks.enter_context(transactions.lease(store / "maintenance.lock", "有任务正在使用此仓库，请稍后再试。",
+                                                    shared=op not in transactions.MAINTENANCE))
+        if op in transactions.WORKSPACE:
+            locks.enter_context(transactions.active(store, req.get("workspace")))
+        if op == "install":
+            locks.enter_context(transactions.lease(store / "runtime.lock", "正在准备共享运行环境，请稍后再试。",
+                                                    transient=True, checkpoint=bootstrap.session.checkpoint))
+        if op in transactions.READ | transactions.PREVIEW:
+            conn = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=5)
+        else:
+            conn = sqlite3.connect(db, timeout=5)
+        locks.callback(conn.close)
+        if op in ("install", "core-add", "plugin-add", "plugin-import"):
+            conn.execute("CREATE TABLE IF NOT EXISTS catalog(id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
+        data = hydrate(read_catalog(conn), store)
         groups, spaces = data["groups"], data["workspaces"]
-        original_layers = {g.get(key + "Id") for g in groups for key in ("python", "torch", "common", "addons")}
-        for item in spaces:
-            if "legacyAssets" not in item:
-                item["legacyAssets"] = legacy_assets(store, item)
-            for version in item["versions"]:
-                version["sources"] = releases.defaults(find(groups, version["group"]), version)
-            if "protected" not in item:
-                item["protected"] = protected_defaults(find(item["versions"], item["current"]))
         if op == "list":
             return data
         if op == "verify":
-            # Keep the transaction lock during the probe, but never persist derived defaults on a read.
             _, revision, group, _ = updates.current(store, data, req)
             verify_revision(store, group, revision)
             return data
@@ -822,10 +864,22 @@ def action(req):
             return dict(data, result=dict(snapshotCheck=snapshots.check(store, data, item, prev, req.get("version"))))
         if op == "batch-review":
             return dict(data, result=dict(batch=trials.review(store, data, req)))
-        if req.get("workspace") and op not in ("search", "releases", "review", "cache", "clear-cache"):
-            item = find(spaces, req["workspace"])
-            if (store / ("active-" + item["id"] + ".lock")).exists():
-                raise ValueError("工作区正在运行，请先停止服务")
+        if op == "package-review":
+            import packages
+            return dict(data, result=dict(package=packages.review(store, data, req)))
+        if op == "core-list":
+            return dict(data, result=releases.options(store, releases.CORE, releases.pin(releases.CORE)["repo"]))
+        if op == "resources":
+            import resources
+            return dict(data, result=dict(repository=resources.inventory(store, data)))
+        if op == "recover":
+            transactions.remnants(store, data, True)
+            return data
+        if op == "prune":
+            import resources
+            base = deepcopy(data)
+            with resources.prune(store, data, req):
+                return catalog.commit(conn, store, base, data, lambda d: hydrate(d, store), None)
         if op in ("cache", "clear-cache"):
             return dict(data, result=dict(cache=cache_usage(store, op == "clear-cache")))
         if op == "search":
@@ -842,157 +896,184 @@ def action(req):
             require(ID.fullmatch(job), "无效的队列任务编号")
             if job in data.get("receipts", []):
                 return data
-        for directory in ("groups", "versions", "common", "addons", "python", "torch"):
-            child = store / directory
-            child.mkdir(exist_ok=True)
-            checked(child)
-        if op in ("install", "create", "clone", "trial"):
-            name = req["name"].strip()
-            require(bool(name) and len(name) <= 60, "名称须为 1 至 60 个字符")
-            require(name not in ("纯净工作区", "常用工作区"), "请给副本取一个与内置模板不同的名称")
-            require(not any(r["name"].casefold() == name.casefold() for r in spaces), "名称已使用")
-            req["name"] = name
-        if op == "install":
-            selected = package_plan(req.get("plan") or {})
-            require(not selected["extra"] and set(selected["plugins"]) <= bootstrap.PLUGINS, "插件清单不受支持")
-            base = selected if req.get("share") else package_plan({})
-            group = reusable_runtime(req, groups) if template else None
-            if group is None:
-                group_folder = store / "groups" / uid()
-                group_folder.mkdir()
-                group = install_group(store, group_folder, req, base, groups)
-                groups.append(group)
-            req["group"] = group["id"]
-            if req.get("share"):
-                req["plan"] = {}
-            op = "create"
-        if op in ("clone", "trial"):
-            source, prev, group, _ = updates.current(store, data, req)
-            ws = dict(id=uid(), name=req["name"], current=None, versions=[], legacyAssets={},
-                      bindings=source.get("bindings", {}).copy(), locked=source.get("locked", []).copy(),
-                      protected=list(source["protected"]))
-            spaces.append(ws)
-        elif op == "create":
-            ws = dict(id=uid(), name=req["name"], current=None, versions=[], legacyAssets={})
-            if template:
-                ws["template"] = template
-            spaces.append(ws)
-            prev = None
-            plan = package_plan(req.get("plan") or {})
-            group = find(groups, req["group"])
-        else:
-            ws, prev, group, _ = updates.current(store, data, req)
-            plan = prev["plan"]
-            if op == "plugins":
-                plan = merge_plan(plan, package_plan(req["plan"]))
-        if op == "protect":
-            key = req["component"]
-            valid = protection_keys(group, prev)
-            require(key in valid and isinstance(req.get("locked"), bool), "此项目不在当前工作区中")
-            keep = set(ws["protected"])
-            (keep.add if req["locked"] else keep.discard)(key)
-            ws["protected"] = sorted(keep)
-        elif op in ("bind", "lock"):
-            name = req["component"]
-            require(name in prev["sources"], "此组件不在当前工作区中")
-            if op == "bind":
-                require(name != releases.CORE, "本体仓库固定为官方来源")
-                require(name not in ws.get("locked", []), "请先解锁该插件。")
-                binding = ws.setdefault("bindings", {})
-                if req.get("repo"):
-                    binding[name] = releases.repository(req["repo"])
-                else:
-                    binding.pop(name, None)
-            else:
-                require(isinstance(req.get("locked"), bool), "缺少锁定状态")
-                locked = set(ws.get("locked", []))
-                (locked.add if req["locked"] else locked.discard)(name)
-                ws["locked"] = sorted(locked)
-        elif op == "snapshot":
-            title = (req.get("name") or "").strip()
-            require(0 < len(title) <= 60, "快照名称须为 1 至 60 个字符")
-            paths(store, group)
-            note = (req.get("note") or "").strip()
-            require(len(note) <= 240, "备注不能超过 240 个字符")
-            snapshots.save(store, ws, prev, title, manual=True, note=note)
-        else:
-            change = updates.approved(store, ws, prev, req) if op == "change" else None
-            reasons = {"plugins": "添加插件", "upgrade": "更换私有包", "switch": "切换运行环境",
-                       "rollback": "切换历史版本", "restore": "恢复快照", "create": "创建工作区"}
-            if change:
-                reasons[op] = "更换 " + change["component"]
-            if op == "restore":
-                check = snapshots.check(store, data, ws, prev, req.get("version"))
-                require(not check["issues"], " / ".join(check["issues"]))
-                require(not req.get("review") or check["id"] == req["review"], "当前状态发生变化，请重新核对恢复差异。")
-            if prev and op not in ("clone", "trial"):
-                snapshots.save(store, ws, prev, reasons[op] + " 前", skip=change and change["adopt"],
-                               recovery=op in ("restore", "rollback"))
-            if op == "rollback":
-                rev = find(ws["versions"], req["version"])
-                group = find(groups, rev["group"])
-                verify_revision(store, group, rev)
-                if "locked" in ws:
-                    ws["locked"] = [n for n in ws["locked"] if n in rev["sources"]]
-                if "bindings" in ws:
-                    ws["bindings"] = {n: repo for n, repo in ws["bindings"].items() if n in rev["sources"]}
-            else:
-                candidate = store / "versions" / uid()
-                candidate.mkdir()
-                if op == "clone":
-                    rev = duplicate(store, candidate, group, prev)
-                elif op == "trial":
-                    rev = trials.install(store, candidate, source, ws, group, prev, req)
-                elif op == "restore":
-                    rev = snapshots.restore(store, candidate, ws, data, req.get("version"))
-                elif op == "switch":
-                    target_group = find(groups, req["group"])
-                    require(target_group["id"] != prev["group"], "请选择另一套运行环境")
-                    rev = updates.switch_group(store, candidate, group, target_group, prev, ws.get("locked", []))
-                elif change:
-                    if change["component"] == releases.CORE:
-                        group_folder = store / "groups" / uid()
-                        group_folder.mkdir()
-                    rev = updates.apply_change(store, candidate, group_folder, groups, group, prev, change)
-                    if change["original"] is None:
-                        ws["protected"] = sorted(set(ws["protected"]) | {"plugin:" + change["component"]})
-                else:
-                    if op == "upgrade":
-                        require(req.get("wheel"), "未选择安装包")
-                    rev = build(store, candidate, group, plan, prev, req.get("wheel") if op == "upgrade" else None,
-                                adding=op == "plugins")
-                    if prev:
-                        copy_files(snapshots.preferences(store / "versions" / prev["id"]), candidate)
-                        rev["sources"] = prev["sources"].copy()
-                    rev["sources"] = releases.defaults(group, rev)
-                    rev["reason"] = reasons[op]
-                ws["versions"].insert(0, rev)
-            ws["current"] = rev["id"]
-            protect_change(ws, groups, rev, op)
-        if job:
-            data["receipts"] = [job, *data.get("receipts", [])[:499]]  # Retain more receipts than visible completed tasks.
-        bootstrap.session.checkpoint()
-        conn.execute("INSERT OR REPLACE INTO catalog VALUES(1,?)", (json.dumps(data, ensure_ascii=False),))
-        conn.commit()
-        candidate = None
-        group_folder = None
-        bootstrap.session.committed()
-        return data
-    finally:
+        base = deepcopy(data)
+        pending = transactions.Pending(store)
+        bootstrap.session.pending = pending
         try:
-            # Keep the write lock until uncommitted objects have been removed. A different
-            # process must not start referencing the same new layer while this runs.
-            if conn.in_transaction:
-                for folder in (candidate, group_folder):
-                    if folder and folder.exists():
-                        discard(folder)
-                for folder in bootstrap.session.created_layers:
-                    if folder.name not in original_layers and folder.exists():
-                        discard(folder)
-                for archive in bootstrap.session.created_snapshots:
-                    archive.unlink(missing_ok=True)
-        finally:
-            conn.close()
+            if op in ("core-add", "plugin-add", "plugin-import", "package-add"):
+                import resources
+                resources.acquire(store, data, req)
+            else:
+                mutate(store, data, req, pending)
+            import resources
+            resources.collect(store, data, base["groups"])
+            bootstrap.session.checkpoint()
+            result = catalog.commit(conn, store, base, data, lambda d: hydrate(d, store), job)
+        except BaseException:
+            # A failed operation owns its UUID directories and still holds every layer lease.
+            for rel in reversed(pending.paths):
+                path = store / rel
+                if path.exists():
+                    discard(path)
+            for archive in bootstrap.session.created_snapshots:
+                archive.unlink(missing_ok=True)
+            pending.done()
+            raise
+        # A crash here leaves a journal, never an unregistered current version.
+        try:
+            pending.done()
+        except OSError:
+            pass  # Exclusive maintenance compares every journal against the committed catalog.
+        bootstrap.session.committed()
+        return result
+
+
+def mutate(store, data, req, pending):
+    import snapshots
+    import updates
+    import trials
+    op, template = req["action"], req.get("template")
+    import packages
+    groups, spaces = data["groups"], data["workspaces"]
+    group_folder = None
+    for directory in ("groups", "versions", "common", "addons", "python", "torch"):
+        child = store / directory
+        child.mkdir(exist_ok=True)
+        checked(child)
+    if op in ("install", "create", "clone", "trial"):
+        name = req["name"].strip()
+        require(bool(name) and len(name) <= 60, "名称须为 1 至 60 个字符")
+        require(name not in ("纯净工作区", "常用工作区"), "请给副本取一个与内置模板不同的名称")
+        require(not any(r["name"].casefold() == name.casefold() for r in spaces), "名称已使用")
+        req["name"] = name
+    if op == "install":
+        selected = package_plan(req.get("plan") or {})
+        require(not selected["extra"] and set(selected["plugins"]) <= bootstrap.PLUGINS, "插件清单不受支持")
+        base = selected if req.get("share") else package_plan({})
+        group = reusable_runtime(req, groups) if template else None
+        if group is None:
+            group_folder = pending.allocate("groups")
+            group = install_group(store, group_folder, req, base, groups)
+            groups.append(group)
+        req["group"] = group["id"]
+        if req.get("share"):
+            req["plan"] = {}
+        op = "create"
+    if op in ("clone", "trial"):
+        source, prev, group, _ = updates.current(store, data, req)
+        ws = dict(id=uid(), name=req["name"], current=None, versions=[], legacyAssets={},
+                  bindings=source.get("bindings", {}).copy(), locked=source.get("locked", []).copy(),
+                  protected=list(source["protected"]))
+        spaces.append(ws)
+    elif op == "create":
+        ws = dict(id=uid(), name=req["name"], current=None, versions=[], legacyAssets={})
+        if template:
+            ws["template"] = template
+        spaces.append(ws)
+        prev = None
+        plan = package_plan(req.get("plan") or {})
+        group = find(groups, req["group"])
+    else:
+        ws, prev, group, _ = updates.current(store, data, req)
+        plan = prev["plan"]
+        if op == "plugins":
+            plan = merge_plan(plan, package_plan(req["plan"]))
+    if op == "protect":
+        key = req["component"]
+        valid = protection_keys(group, prev)
+        require(key in valid and isinstance(req.get("locked"), bool), "此项目不在当前工作区中")
+        keep = set(ws["protected"])
+        (keep.add if req["locked"] else keep.discard)(key)
+        ws["protected"] = sorted(keep)
+    elif op in ("bind", "lock"):
+        name = req["component"]
+        require(name in prev["sources"], "此组件不在当前工作区中")
+        if op == "bind":
+            require(name != releases.CORE, "本体仓库固定为官方来源")
+            require(name not in ws.get("locked", []), "请先解锁该插件。")
+            binding = ws.setdefault("bindings", {})
+            if req.get("repo"):
+                binding[name] = releases.repository(req["repo"])
+            else:
+                binding.pop(name, None)
+        else:
+            require(isinstance(req.get("locked"), bool), "缺少锁定状态")
+            locked = set(ws.get("locked", []))
+            (locked.add if req["locked"] else locked.discard)(name)
+            ws["locked"] = sorted(locked)
+    elif op == "snapshot":
+        title = (req.get("name") or "").strip()
+        require(0 < len(title) <= 60, "快照名称须为 1 至 60 个字符")
+        paths(store, group)
+        note = (req.get("note") or "").strip()
+        require(len(note) <= 240, "备注不能超过 240 个字符")
+        snapshots.save(store, ws, prev, title, manual=True, note=note)
+    else:
+        change = updates.approved(store, ws, prev, req) if op == "change" else None
+        reasons = {"plugins": "添加插件", "upgrade": "更换私有包", "switch": "切换运行环境",
+                   "rollback": "切换历史版本", "restore": "恢复快照", "create": "创建工作区"}
+        if op == "package-apply":
+            package = packages.approved(store, ws, prev, req)
+            reasons[op] = "更改 Python 包 " + package["name"]
+        if change:
+            reasons[op] = "更换 " + change["component"]
+        if op == "restore":
+            check = snapshots.check(store, data, ws, prev, req.get("version"))
+            require(not check["issues"], " / ".join(check["issues"]))
+            require(not req.get("review") or check["id"] == req["review"], "当前状态发生变化，请重新核对恢复差异。")
+        if prev and op not in ("clone", "trial"):
+            snapshots.save(store, ws, prev, reasons[op] + " 前", skip=change and change["adopt"],
+                           recovery=op in ("restore", "rollback"))
+        reusable = updates.reusable_combination(store, ws, groups, prev, change) if change else None
+        if reusable:
+            rev = reusable
+        elif op == "rollback":
+            rev = find(ws["versions"], req["version"])
+            group = find(groups, rev["group"])
+            verify_revision(store, group, rev)
+            if "locked" in ws:
+                ws["locked"] = [n for n in ws["locked"] if n in rev["sources"]]
+            if "bindings" in ws:
+                ws["bindings"] = {n: repo for n, repo in ws["bindings"].items() if n in rev["sources"]}
+        else:
+            candidate = pending.allocate("versions")
+            if op == "clone":
+                rev = duplicate(store, candidate, group, prev)
+            elif op == "trial":
+                rev = trials.install(store, candidate, source, ws, group, prev, req)
+            elif op == "package-apply":
+                rev = packages.apply(store, candidate, group, prev, package, ws, groups, pending)
+            elif op == "restore":
+                rev = snapshots.restore(store, candidate, ws, data, req.get("version"))
+            elif op == "switch":
+                target_group = find(groups, req["group"])
+                target_group = updates.compatible_group(store, groups, target_group, prev["sources"][releases.CORE], pending)
+                require(target_group["id"] != prev["group"], "当前已使用这套 Python 和 PyTorch，请选择另一套运行环境。")
+                rev = updates.switch_group(store, candidate, group, target_group, prev, ws.get("locked", []))
+            elif change:
+                if change["component"] == releases.CORE:
+                    group_folder = pending.allocate("groups")
+                rev = updates.apply_change(store, candidate, group_folder, groups, group, prev, change)
+                if change["original"] is None:
+                    ws["protected"] = sorted(set(ws["protected"]) | {"plugin:" + change["component"]})
+            else:
+                if op == "upgrade":
+                    require(req.get("wheel"), "未选择安装包")
+                rev = build(store, candidate, group, plan, prev, req.get("wheel") if op == "upgrade" else None,
+                            adding=op == "plugins")
+                if prev:
+                    copy_files(snapshots.preferences(store / "versions" / prev["id"]), candidate)
+                    rev["sources"] = prev["sources"].copy()
+                rev["sources"] = releases.defaults(group, rev)
+                rev["reason"] = reasons[op]
+            rev.pop("revisionId", None)
+            if change and change["component"] == releases.CORE:
+                rev["revisionId"] = prev.get("revisionId", prev["id"])
+            packages.annotate(rev, None if op == "restore" else prev, find(groups, rev["group"]))
+            ws["versions"].insert(0, rev)
+        catalog.select(ws, rev)
+        protect_change(ws, groups, rev, op)
+
 
 
 if __name__ == "__main__":

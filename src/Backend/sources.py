@@ -7,9 +7,11 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import tomllib
 from urllib.parse import unquote, urlsplit
 import zipfile
+from archive_io import Budget
 
 from packaging.utils import canonicalize_name, parse_wheel_filename
 from packaging.tags import cpython_tags, compatible_tags
@@ -21,6 +23,7 @@ from releases import CORE, DIGEST, component, local_pin, repository, require
 
 SKIP = {".git", ".hg", ".svn", ".venv", ".pytest_cache", "__pycache__", ".github"}
 MAX_BYTES = 384 * 1024**2
+TORCH = frozenset({"torch", "torchvision", "torchaudio"})
 
 
 def parts_of(filename):
@@ -48,6 +51,7 @@ def members(package, limit=MAX_BYTES, count=30000):
 def extract(archive, dest, script=False):
     with zipfile.ZipFile(archive) as package:
         files = members(package)
+        budget = Budget(MAX_BYTES)
         strip = len({p[0] for _, p in files}) == 1 and all(len(p) > 1 for _, p in files)
         if script:
             if len(files) > 1:
@@ -61,7 +65,7 @@ def extract(archive, dest, script=False):
             target = dest if script else dest.joinpath(*parts[int(strip):])
             target.parent.mkdir(exist_ok=True, parents=True)
             with package.open(item) as src, target.open("xb") as out:
-                shutil.copyfileobj(src, out, 1024**2)
+                budget.copy(src, out, item.file_size, bootstrap.session.checkpoint)
     if not script and dest.name != CORE:
         require((dest / "__init__.py").is_file(), "插件根目录缺少 __init__.py，请检查仓库或选择单个 Python 脚本。")
 
@@ -158,7 +162,8 @@ def wheel_lock(data, installed, protected, version_pair):
         version = str(Version(entry["version"]))
         if installed.get(name) == version:
             continue
-        require(name not in protected, f"所需 {name} {version} 与已锁定版本冲突，请选择其他运行环境。")
+        require(name not in TORCH and name not in protected,
+                f"所需 {name} {version} 与已锁定版本冲突，请选择其他运行环境。")
         choices = []
         for option in entry.get("wheels", []):
             tags = parse_wheel_filename(unquote(urlsplit(option["url"]).path.split("/")[-1]))[3]
@@ -179,12 +184,19 @@ def wheel_lock(data, installed, protected, version_pair):
     return result
 
 
-def resolve(store, version, python, requirements, installed, shared, core):
+def resolve(store, version, python, requirements, installed, shared, core, *, catalog=None, runtime=None):
     """Only ask uv to resolve root requirements missing from the verified environment."""
+    if not core and catalog and runtime and catalog.get("wheels"):
+        from packages import reusable_dependencies
+        cached = reusable_dependencies(store, catalog, runtime, requirements, installed)
+        if cached is not None:
+            return cached
     changes = {}
-    protected = {"torch", "torchvision"} if core else set(shared)
+    protected = TORCH if core else TORCH.union(shared)
     for req in requirements:
         name = canonicalize_name(req.name)
+        if name in TORCH and name not in installed:
+            raise ValueError(f"该运行环境未提供匹配的 {name}。请使用与 PyTorch、CUDA 配套的构建，已停止从 PyPI 单独安装。")
         if name in installed and req.specifier.contains(installed[name], prereleases=True) and not req.extras:
             continue
         if name in protected and name in installed and not req.specifier.contains(installed[name], prereleases=True):
@@ -193,17 +205,17 @@ def resolve(store, version, python, requirements, installed, shared, core):
         changes[safe] = name
     if not changes:
         return {}
-    bootstrap.session.status("解析依赖", "PyPI")
+    bootstrap.session.status("解析依赖", "官方 PyPI · pypi.org")
     uv = bootstrap.TOOLS / "uv.exe"
     bootstrap.check(uv, bootstrap.UV_DIGEST)
     constraints = [f"{name}=={value}" for name, value in installed.items()
-                   if name not in ("torch", "torchvision") and not (core and name.startswith("comfy"))
+                   if name not in TORCH and not (core and name.startswith("comfy"))
                    and (name not in changes.values() or name in protected)]
     with tempfile.TemporaryDirectory(dir=store) as tmp:
         base = Path(tmp)
         (base / "changes.in").write_text("\n".join(changes), encoding="utf8")
         (base / "fixed.txt").write_text("\n".join(constraints), encoding="utf8")
-        (base / "exclude.txt").write_text("torch\ntorchvision\n", encoding="ascii")
+        (base / "exclude.txt").write_text("\n".join(sorted(TORCH)) + "\n", encoding="ascii")
         env = {k: v for k, v in os.environ.items() if k.upper() in
                ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PATH")}
         env.update(TEMP=tmp, TMP=tmp, USERPROFILE=tmp, LOCALAPPDATA=tmp, APPDATA=tmp,
@@ -218,10 +230,24 @@ def resolve(store, version, python, requirements, installed, shared, core):
                 "--no-python-downloads", "--python", python, "--no-build",
                 "--default-index", "https://pypi.org/simple", "--excludes", "exclude.txt",
                 "--constraints", "fixed.txt", "-o", "pylock.toml", "--quiet", "changes.in"]
-        process = subprocess.run(args, cwd=base, env=env, capture_output=True, timeout=210,
-                                 encoding="utf8", errors="replace")
+        with subprocess.Popen(args, cwd=base, env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                              creationflags=subprocess.CREATE_NO_WINDOW, encoding="utf8", errors="replace") as process:
+            try:
+                deadline = time.monotonic() + 210
+                while True:
+                    bootstrap.session.checkpoint()
+                    try:
+                        _, stderr = process.communicate(timeout=.3)
+                        break
+                    except subprocess.TimeoutExpired:
+                        require(time.monotonic() < deadline, "依赖解析超时，请检查 pypi.org 或代理连接。")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate()
         if process.returncode:
-            msg = re.sub(r"https?://\S+", "[源地址]", process.stderr.strip())[-650:]
-            raise ValueError("依赖解析失败。请核对代理、PyPI 或工具包版本。" + msg)
+            msg = re.sub(r"https?://\S+", "[源地址]", stderr.strip())[-650:]
+            raise ValueError("依赖解析失败。请检查版本条件和 pypi.org 的直连或代理连接。镜像用于下载已校验的包。" + msg)
         return wheel_lock(tomllib.loads((base / "pylock.toml").read_text(encoding="utf8")), installed, protected,
                           Version(version).release[:2])

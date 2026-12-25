@@ -335,8 +335,7 @@ public partial class TrialDrawer : UserControl
         {
             try
             {
-                using var control = new FileStream(previewControl, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                control.Write("cancel"u8);
+                WorkspacePage.PublishCommand(previewControl, "cancel");
             }
             catch (Exception ex) { Warn(ex.Message); return; }
         }

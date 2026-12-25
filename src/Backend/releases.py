@@ -1,5 +1,6 @@
 """Public registry discovery and commit-pinned source preparation. Never run repository scripts."""
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -67,7 +68,7 @@ def get_json(url):
     require(host in ("api.github.com", "api.comfy.org", "pypi.org"), "未知的版本目录")
     client = build_opener(ProxyHandler(bootstrap.session.proxy), SecureRedirect())
     try:
-        with client.open(Request(url, headers={"User-Agent": "ComfyUI-Hub/0.5",
+        with client.open(Request(url, headers={"User-Agent": "ComfyUI-Hub/0.7",
                                                "Accept": "application/json"}), timeout=20) as response:
             body = response.read(8 * 1024**2 + 1)
         require(len(body) <= 8 * 1024**2, "版本列表过大")
@@ -173,6 +174,12 @@ def github_source(store, name, repo, ref):
         return pin(name), bootstrap.archive(store, name)
     root = directory(store / "sources")
     key = hashlib.sha256((repo + "/" + sha).encode()).hexdigest()
+    from transactions import source_lock
+    with source_lock(store, key, bootstrap.session.checkpoint):
+        return download_source(root, key, name, repo, sha, ref, core)
+
+
+def download_source(root, key, name, repo, sha, ref, core):
     pointer = root / (key + ".ref")
     if pointer.exists() and pointer.resolve() == pointer and pointer.stat().st_size == 64:
         digest = pointer.read_text(encoding="ascii")
@@ -183,15 +190,21 @@ def github_source(store, name, repo, ref):
     part = root / (key + ".part")
     require(part.resolve() == part and (not part.exists() or part.stat().st_nlink == 1), "源码缓存不能使用链接")
     opener = build_opener(ProxyHandler(bootstrap.session.proxy), SecureRedirect())
-    try:
-        bootstrap.session.transfer(name, "GitHub", url, part, 0, opener)
-    except HTTPError as exc:
-        exc.close()
-        if exc.code == 416:
-            part.unlink(missing_ok=True)
+    for attempt in range(3):
+        bootstrap.session.checkpoint()
+        try:
             bootstrap.session.transfer(name, "GitHub", url, part, 0, opener)
-        else:
-            raise ValueError(f"GitHub 下载失败，HTTP {exc.code}。请核对代理或仓库。") from exc
+            break
+        except HTTPError as exc:
+            exc.close()
+            if exc.code == 416:
+                part.unlink(missing_ok=True)
+            if attempt == 2 or (exc.code < 500 and exc.code not in (408, 416, 429)):
+                raise ValueError(f"GitHub 下载失败，HTTP {exc.code}。请核对代理或仓库。") from exc
+        except (URLError, TimeoutError, ConnectionError, http.client.HTTPException) as exc:
+            if attempt == 2:
+                raise ValueError("GitHub 归档连接中断，进度已保留。请检查网络或下载代理后重试。") from exc
+        bootstrap.session.status("重试", name, "GitHub")
     try:
         with zipfile.ZipFile(part) as data:
             require(data.comment == sha.encode(), "下载归档的提交号与所选版本不一致")

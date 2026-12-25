@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from downloads import Downloads, directory
 import zipfile
+from archive_io import Budget
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent / "runtime"
@@ -53,6 +54,7 @@ def archive(store, name):
 
 
 def extract(archive_path, dest, python=False):
+    budget = Budget(1024 * 1024**2)
     with zipfile.ZipFile(archive_path) as bundle:
         for member in bundle.infolist():
             if member.is_dir():
@@ -66,13 +68,13 @@ def extract(archive_path, dest, python=False):
             path = dest.joinpath(*parts)
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("xb") as out, bundle.open(member) as source:
-                shutil.copyfileobj(source, out)
+                budget.copy(source, out, member.file_size)
 
 
-def wheels(python, site, packages):
+def wheels(python, site, packages, *, retain=True):
     if not packages:
         return
-    paths = session.packages(packages)
+    paths = session.packages(packages, retain=retain)
     session.checkpoint()
     session.status("安装依赖")
     uv = TOOLS / "uv.exe"
@@ -113,5 +115,5 @@ def prepare(store, dest, device, plugins, version, lock):
         lock.update(LOCK[version]["plugins"])
     site = py / "Lib/site-packages"
     site.mkdir(parents=True, exist_ok=True)
-    wheels(py / "python.exe", site, lock)
+    wheels(py / "python.exe", site, lock, retain=False)
     return {k: v["version"] for k, v in lock.items()}

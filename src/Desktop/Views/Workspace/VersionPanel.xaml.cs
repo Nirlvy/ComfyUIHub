@@ -19,6 +19,7 @@ public partial class VersionPanel : UserControl
     private bool populating;
     internal bool Busy { get; private set; }
     private ChangeReview? review;
+    private string? queryControl;
     private string? local;
     private Entry? Selected => Components.SelectedItem as Entry;
     private bool Importing => ImportTab.IsChecked == true;
@@ -204,26 +205,44 @@ public partial class VersionPanel : UserControl
         Busy = true;
         Host.Render();
         Host.RenderQueue();
-        Body.IsEnabled = false;
-        Inspecting.Visibility = Visibility.Visible;
+        Scroll.IsEnabled = VersionTabs.IsEnabled = false;
+        CancelQuery.IsEnabled = true;
+        Inspecting.Visibility = CancelQuery.Visibility = Visibility.Visible;
         Report(message);
         try
         {
             var config = Host.SaveSettings() with { Task = Guid.NewGuid().ToString("N") };
+            queryControl = Path.Combine(Host.Library, "ComfyUI-HubData", ".task-" + config.Task);
             var data = await Ipc.Work(request with { Network = config },
                 t => Report($"{t.Stage}   {t.Item}   {t.Source}" + (t.Size > 0 ? $"    {100d * t.Offset / t.Size:F1}%" : "")));
+            if (!CancelQuery.IsEnabled) { Report("查询已取消。"); return null; }
             Report(data.Result?.Warning ?? "", !string.IsNullOrEmpty(data.Result?.Warning));
             return data.Result;
         }
         catch (Exception ex) { Report(ex.Message, true); return null; }
         finally
         {
-            Inspecting.Visibility = Visibility.Collapsed;
-            Body.IsEnabled = true;
+            try { if (queryControl != null) File.Delete(queryControl); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            queryControl = null;
+            Inspecting.Visibility = CancelQuery.Visibility = Visibility.Collapsed;
+            Scroll.IsEnabled = VersionTabs.IsEnabled = true;
             Busy = false;
             Host.Render();
             Host.RenderQueue();
         }
+    }
+
+    private void CancelPreview(object sender, RoutedEventArgs e)
+    {
+        if (queryControl == null) return;
+        try
+        {
+            WorkspacePage.PublishCommand(queryControl, "cancel");
+            CancelQuery.IsEnabled = false;
+            Report("正在取消查询…");
+        }
+        catch (Exception ex) { Report(ex.Message, true); }
     }
 
     private async void CheckVersions(object sender, RoutedEventArgs e) => await LoadOptions();
@@ -253,6 +272,30 @@ public partial class VersionPanel : UserControl
         var target = Options.SelectedItem as ReleaseOption;
         var response = await Query(Request("review") with { Local = Local,
             Ref = Component == Core ? target?.Label : target?.Commit }, "正在准备源码，核对文件和依赖…");
+        await ShowReview(response);
+    }
+
+    internal async Task ReviewPlugin(RepositoryItem row)
+    {
+        RefreshState();
+        if (current == null || Busy) return;
+        if (current.Active.Sources.ContainsKey(row.Name))
+            SelectComponent(row.Name);
+        else
+        {
+            OpenImport();
+            local = null;
+            Address.Text = row.Origin.Contains('/') ? "https://github.com/" + row.Origin : "";
+            PluginName.Text = row.Name;
+        }
+        ClearPreview();
+        var response = await Query(Host.ForCurrent("review") with { Component = row.Name, Artifact = row.Key },
+            "正在核对仓库文件和工作区依赖…");
+        await ShowReview(response);
+    }
+
+    private async Task ShowReview(QueryResult? response)
+    {
         if (response?.Review is not { } plan) return;
         review = plan;
         Approval.Visibility = Visibility.Visible;

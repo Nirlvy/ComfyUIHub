@@ -209,12 +209,14 @@ with zipfile.ZipFile(archive) as package:
     assert "ComfyUI/user/default/workflows/验收.json" in package.namelist()
 run("lock", component=custom, locked=False)
 run("lock", component="ComfyUI", locked=True)
-run("switch", group=control[2]["id"], reject="本体已锁定")
+run("switch", group=control[2]["id"], reject="当前已使用")
+run("review", component="ComfyUI", ref="v0.41.0", reject="已锁定")
 run("lock", component="ComfyUI", locked=False)
-w, switched, older = run("switch", group=control[2]["id"])
+w, switched, older = apply(review(component="ComfyUI", ref="v0.41.0"))
 assert switched["sources"][custom] == v["sources"][custom] and switched["sources"][plugin] == v["sources"][plugin]
 assert older["source"] == control[2]["source"] and older["id"] == control[2]["id"]
-print("PASS changed group with pinned plugin revisions", flush=True)
+assert switched["revisionId"] == (v.get("revisionId") or v["id"])
+print("PASS changing the runtime never implicitly changes the core; intentional core switch retains plugin pins", flush=True)
 w, clean, group0 = run("restore", version=initial["id"])
 assert group0["id"] == control[2]["id"] and plugin not in clean["sources"]
 assert len(w["snapshots"]) > 3 and not w.get("bindings") and not w.get("locked")

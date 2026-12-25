@@ -29,6 +29,11 @@ public partial class MainWindow : FluentWindow
         Closed += (_, _) => { active?.Cancel(); Flows.Leave(); Backups.Leave(); };
         Closing += (_, e) =>
         {
+            if (PackageSheet.IsVisible)
+            {
+                PackageSheet.Close();
+                if (PackageSheet.IsVisible) { e.Cancel = true; return; }
+            }
             if (!WorkspaceView.Running && !WorkspaceView.Checking)
             {
                 if (Run.Active)
@@ -181,6 +186,8 @@ public partial class MainWindow : FluentWindow
         if (current == SnapshotNav) Backups.BindWorkspace(WorkspaceView);
         if (current == WorkflowNav) Flows.UpdateButtons();
         PackageAction.IsEnabled = available && WorkspaceView.CanChangePackage;
+        InstallPackage.IsEnabled = available && WorkspaceView.Item is { } target && !WorkspaceView.IsServing(target.Id)
+            && !WorkspaceView.Running && !WorkspaceView.Checking;
         UpdateKeep();
         Home.Render(WorkspaceView, report);
         if (WorkNav.IsChecked == true && !available && current != WorkNav) GoTo(WorkNav);
@@ -200,6 +207,11 @@ public partial class MainWindow : FluentWindow
 
     private async void KeyPressed(object sender, KeyEventArgs e)
     {
+        if (PackageSheet.IsVisible)
+        {
+            if (e.Key == Key.Escape) { PackageSheet.Close(); e.Handled = true; }
+            return;
+        }
         if (Trial.IsVisible)
         {
             if (e.Key == Key.Escape) { Trial.TryClose(); e.Handled = true; }
@@ -309,6 +321,15 @@ public partial class MainWindow : FluentWindow
     }
 
     private void UpgradePackage(object sender, RoutedEventArgs e) => WorkspaceView.ChangePackage(sender, e);
+    private void AddPackage(object sender, RoutedEventArgs e) => PackageSheet.Open();
+    private void SetPackage(object sender, RoutedEventArgs e)
+    {
+        if (Table.SelectedItem is Package p) PackageSheet.Open(p.Name + "==");
+    }
+    private void ForgetPackage(object sender, RoutedEventArgs e)
+    {
+        if (Table.SelectedItem is Package p) PackageSheet.Open(p.Name, true);
+    }
 
     private void Column(string title, string field, double width)
     {
@@ -375,7 +396,7 @@ public partial class MainWindow : FluentWindow
         if (body) WorkspaceView.SetMode(page == InstallNav, page == QueueNav, page == VersionNav, page == SettingsNav);
         CheckFlow.Visibility = ShowIf(page == IssueNav);
         PluginActions.Visibility = ShowIf(page == PluginNav);
-        PackageAction.Visibility = PackageCheck.Visibility = ShowIf(page == PackageNav);
+        InstallPackage.Visibility = PackageAction.Visibility = PackageCheck.Visibility = ShowIf(page == PackageNav);
         Catalog.Visibility = ShowIf(list);
         SyncWorkspace();
         if (home) Home.ReloadRecent();
@@ -408,7 +429,7 @@ public partial class MainWindow : FluentWindow
             Column("状态", "Status", 1.5); Column("依赖方", "UsedBy", 3.1);
             Explanation.Text = current == IssueNav
                 ? "只检查本体和已装插件声明的 Python 包。工作流缺少的节点和选项请单独检查。"
-                : "按已安装元数据追溯到本体和插件。没有已知引用的包仍可能被运行脚本使用。";
+                : "选中包可查看依赖来源、指定版本或设置保护。";
         }
         Search.Clear();
         RefreshRows();
@@ -480,6 +501,14 @@ public partial class MainWindow : FluentWindow
     {
         string? key = SelectedKey;
         KeepItem.Visibility = ShowIf(key != null);
+        var package = current == PackageNav ? Table.SelectedItem as Package : null;
+        ChangeVersion.Visibility = ShowIf(package != null);
+        ChangeVersion.IsEnabled = InstallPackage.IsEnabled;
+        RemovePackage.Visibility = ShowIf(package != null && WorkspaceView.Item?.Active.Requested?.ContainsKey(package.Name) == true);
+        bool locked = key != null && WorkspaceView.Item?.Protected?.Contains(key) == true;
+        RemovePackage.IsEnabled = !locked && InstallPackage.IsEnabled;
+        RemovePackage.ToolTip = locked ? "先取消保护，再预览将移出的包。" : "保留其他插件仍需的依赖";
+        ToolTipService.SetShowOnDisabled(RemovePackage, true);
         if (key == null || WorkspaceView.Item is not { } item) return;
         KeepItem.Content = item.Protected?.Contains(key) == true ? "取消保护" : "标记保护";
         KeepItem.ToolTip = "在此工作区保留该项。保护标记与版本锁定相互独立。";

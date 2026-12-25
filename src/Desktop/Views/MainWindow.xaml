@@ -88,7 +88,7 @@
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="ComfyUI Hub" Foreground="#52677F" FontSize="12"/>
                                         <Border Background="#DDE8F5" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock Text="0.6.2" Foreground="#355A80" FontSize="11" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{x:Static local:App.Version}" Foreground="#355A80" FontSize="11" FontWeight="SemiBold"/>
                                         </Border>
                                     </StackPanel>
                                 </Border>
@@ -263,8 +263,9 @@
                         </Grid.RowDefinitions>
                         <DockPanel>
                             <ui:Button DockPanel.Dock="Right" x:Name="CheckFlow" Content="检查工作流" Click="ShowWorkflows" Margin="10,0,0,9" Visibility="Collapsed"/>
+                            <ui:Button DockPanel.Dock="Right" x:Name="InstallPackage" Appearance="Primary" Icon="{ui:SymbolIcon Add20}" Content="按包名安装" Click="AddPackage" Margin="8,0,0,9" Visibility="Collapsed"/>
                             <ui:Button DockPanel.Dock="Right" x:Name="PackageCheck" Content="检查依赖" Click="InspectEnvironment" Margin="8,0,0,9" Visibility="Collapsed"/>
-                            <ui:Button DockPanel.Dock="Right" x:Name="PackageAction" Content="更换私有包版本" Click="UpgradePackage" Margin="10,0,0,9" Visibility="Collapsed"/>
+                            <ui:Button DockPanel.Dock="Right" x:Name="PackageAction" Content="本地 wheel" ToolTip="用本地 wheel 文件更换私有包" Click="UpgradePackage" Margin="10,0,0,9" Visibility="Collapsed"/>
                             <StackPanel x:Name="PluginActions" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed" Margin="12,0,0,10">
                                 <ui:Button Content="搜索与导入" Click="FindPlugin"/>
                                 <ui:Button Content="版本与来源" Click="PluginVersions" Appearance="Primary" Margin="8,0,0,0"/>
@@ -287,6 +288,8 @@
                         </Border>
                         <DockPanel Grid.Row="3" Margin="0,14,0,9">
                             <ui:Button x:Name="KeepItem" DockPanel.Dock="Right" Visibility="Collapsed" Click="KeepSelected" Content="保护" Margin="8,0,0,0"/>
+                            <ui:Button x:Name="RemovePackage" DockPanel.Dock="Right" Visibility="Collapsed" Click="ForgetPackage" Content="移出手动包" Margin="8,0,0,0"/>
+                            <ui:Button x:Name="ChangeVersion" DockPanel.Dock="Right" Visibility="Collapsed" Click="SetPackage" Content="指定版本" Margin="8,0,0,0"/>
                             <ui:Button x:Name="Related" Content="查看依赖包" Click="Trace" DockPanel.Dock="Right" Visibility="Collapsed"/>
                             <TextBlock x:Name="DetailTitle" Style="{StaticResource H2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </DockPanel>
@@ -298,5 +301,6 @@
             </Border>
         </Grid>
         <local:TrialDrawer Grid.Row="1" x:Name="Trial" Visibility="Collapsed"/>
+        <local:PackageDrawer Grid.Row="1" x:Name="PackageSheet" Visibility="Collapsed"/>
     </Grid>
 </ui:FluentWindow>

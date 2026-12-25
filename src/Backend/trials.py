@@ -13,6 +13,7 @@ from releases import require
 import snapshots
 import sources
 import updates
+import transactions
 import workspace as ws
 
 
@@ -110,7 +111,8 @@ def review(store, data, request):
         deps = [req for users in requirements.values() for _, req in users]
         try:
             # Keep private packages pinned too. Replacing any existing dependency is a separate action.
-            wheels = sources.resolve(store, group["python"], py, deps, installed, installed, False)
+            wheels = sources.resolve(store, group["python"], py, deps, installed, installed, False,
+                                     catalog=data, runtime=group)
         except ValueError as exc:
             issues.append(str(exc))
     packages = []
@@ -121,9 +123,10 @@ def review(store, data, request):
                              added=key in wheels, size=info.get("size", 0),
                              owners=sorted({name for name, _ in users}),
                              requires=sorted({f"{name} · {req}" for name, req in users})))
-    download = sum(w["size"] for w in wheels.values())
+    total = sum(w["size"] for w in wheels.values())
+    download = sum(w["size"] for w in wheels.values() if not w.get("filename"))
     preferences = sum(p.stat().st_size for p in snapshots.preferences(folder).values())
-    required = prev["privateBytes"] + preferences + sources_size + download * 3 + 128 * 1024**2
+    required = prev["privateBytes"] + preferences + sources_size + total * 3 + 128 * 1024**2
     if required > shutil.disk_usage(store).free:
         issues.append("空间不足，无法为副本准备插件和私有包。")
     plan = dict(kind="trial", workspace=item["id"], expected=prev["id"], manifest=prev["manifest"],
@@ -162,7 +165,7 @@ def install(store, folder, original, destination, group, prev, request):
     destination["protected"] = sorted(protect)
     private["plugins"].sort()
     if plan["wheels"]:
-        with tempfile.TemporaryDirectory(dir=store) as tmp:
+        with transactions.stage(store) as tmp:
             inv = updates.prepared_wheels(Path(tmp) / "packages", shared[0], group["python"], plan["wheels"])
             ws.copy_files(ws.package_files(inv, inv.installed), folder / "venv/Lib/site-packages")
     bootstrap.session.status("验证私有依赖", group["python"])
@@ -177,7 +180,6 @@ def install(store, folder, original, destination, group, prev, request):
     workflow(folder, plan["workflow"])
     workflow(source, plan["workflow"])
     require(ws.matches_revision(folder, rev), "启动期间插件改写了受管文件，已取消试装。")
-    require(not (store / ("active-" + original["id"] + ".lock")).exists(), "原工作区已启动，请停止后再试。")
     # Store validation against the exact workflow hash. Never use it as a live registry.
     rev["trial"] = dict(result, file=plan["workflow"]["file"], digest=plan["workflow"]["digest"])
     return rev

@@ -120,6 +120,20 @@ public partial class MainWindow
         Check(Hardware.Parse("", 0, [], "GPU, 12288, 570, 12.0", "CUDA Version: 12.8").RecommendedDevice == "cu128", "12.8");
         Check(WorkspaceView.InstalledPython.Text.Contains("未安装") && WorkspaceView.InstalledPython.Text.Contains("已内置"), "Python status");
         await Capture("first-install");
+        WorkspaceView.AssetsTab.IsChecked = true;
+        var assets = WorkspaceView.Assets;
+        await assets.Loading;
+        Check(assets.Grid.Items.OfType<RepositoryItem>().Any(r => r.Kind == "core" && r.Bundled && r.Size > 0)
+              && assets.Add.IsEnabled, "Bundled core unavailable before the first workspace");
+        assets.Kind.SelectedIndex = 1;
+        Check(assets.Grid.Items.OfType<RepositoryItem>().Count(r => r.Bundled && !r.Removable) == 2 &&
+              assets.Add.IsEnabled, "Missing bundled plugins in a new installation");
+        await Capture("070-empty-plugins");
+        assets.Kind.SelectedIndex = 2;
+        Check(!assets.Add.IsEnabled && !File.Exists(Path.Combine(blank, "ComfyUI-HubData", "catalog.sqlite")),
+              "An empty warehouse must not guess an interpreter or write the database");
+        assets.Kind.SelectedIndex = 0;
+        WorkspaceView.InstallTab.IsChecked = true;
         HomeNav.IsChecked = true;
         await LoadLibrary(Path.GetFullPath(directory));
         var gguf = WorkspaceView.CurrentCatalog.Workspaces.FirstOrDefault(w => w.Active.Sources.ContainsKey("ComfyUI-GGUF"));
@@ -130,7 +144,8 @@ public partial class MainWindow
         }
         if (report == null) throw new InvalidDataException(Status.Text + WorkspaceView.State.Text);
         Check(report.Python == "3.13.17" && report.VersionOf("torch").Contains("+cpu"), "Wrong managed base");
-        Check(report.Installed == 89 && report.Data.Packages.Single(x => x.Name == "gguf").Owners.Contains("ComfyUI-GGUF"),
+        Check(report.Installed == WorkspaceView.ActiveRuntime!.Packages.Count + WorkspaceView.Item!.Active.Packages.Count &&
+              report.Data.Packages.Single(x => x.Name == "gguf").Owners.Contains("ComfyUI-GGUF"),
               "Shared or private package missing");
         await Capture("managed-home");
         WorkNav.IsChecked = true;
@@ -169,6 +184,7 @@ public partial class MainWindow
         WorkspaceView.TemplateChoice.SelectedIndex = 1;
         await Capture("installer");
         WorkspaceView.AssetsTab.IsChecked = true;
+        await WorkspaceView.Assets.Loading;
         await Capture("local-versions");
         WorkspaceView.Assets.Kind.SelectedIndex = 2;
         await Capture("local-packages");

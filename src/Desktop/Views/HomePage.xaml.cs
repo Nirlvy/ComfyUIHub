@@ -56,14 +56,21 @@ public partial class HomePage : UserControl
         }
         else
         {
-            if (revision != workspace.Current)
+            var active = workspace.Active.Sources["ComfyUI"].Label;
+            var versions = (cat.Cores?.Values.Select(pin => pin.Label) ?? cat.Groups.Select(g => g.Core))
+                .Prepend(active).Distinct().ToArray();
+            bool switched = revision != workspace.Current;
+            if (switched)
             {
                 revision = workspace.Current;
                 ReloadRecent();
-                var active = workspace.Active.Sources["ComfyUI"].Label;
-                Core.ItemsSource = cat.Groups.Select(g => g.Core).Prepend(active).Distinct().ToArray();
-                Core.SelectedItem = active;
                 Notice.Text = "";
+            }
+            if (switched || !Core.Items.Cast<string>().SequenceEqual(versions))
+            {
+                var chosen = Core.SelectedItem as string;
+                Core.ItemsSource = versions;
+                Core.SelectedItem = !switched && chosen != null && versions.Contains(chosen) ? chosen : active;
             }
             Title.Text = workspace.Name;
             Title.ToolTip = workspace.Name;

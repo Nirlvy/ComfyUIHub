@@ -50,12 +50,16 @@
         </Border>
         <DockPanel x:Name="Body" Visibility="Collapsed">
             <StackPanel DockPanel.Dock="Top" Margin="0,0,10,0">
-                <StackPanel Orientation="Horizontal" Margin="0,7,0,12">
+                <StackPanel x:Name="VersionTabs" Orientation="Horizontal" Margin="0,7,0,12">
                     <RadioButton x:Name="InstalledTab" Style="{StaticResource Tab}" Content="本体与插件" GroupName="Versions" Checked="TabSelected"/>
                     <RadioButton x:Name="ImportTab" Style="{StaticResource Tab}" Content="添加插件" GroupName="Versions" Checked="TabSelected"/>
                 </StackPanel>
                 <ProgressBar x:Name="Inspecting" Height="3" IsIndeterminate="True" Visibility="Collapsed" Margin="0,0,0,8"/>
-                <TextBlock x:Name="Notice" Style="{StaticResource Help}" TextWrapping="Wrap" Margin="0,0,0,8" MaxHeight="80" Visibility="Collapsed"/>
+                <DockPanel>
+                    <ui:Button x:Name="CancelQuery" Content="取消查询" Click="CancelPreview" Visibility="Collapsed"
+                               DockPanel.Dock="Right" Margin="12,0,0,8"/>
+                    <TextBlock x:Name="Notice" Style="{StaticResource Help}" TextWrapping="Wrap" Margin="0,0,0,8" MaxHeight="80" Visibility="Collapsed"/>
+                </DockPanel>
             </StackPanel>
             <ScrollViewer x:Name="Scroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <StackPanel Margin="0,0,10,0">
