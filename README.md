@@ -1,0 +1,54 @@
+# ComfyUI Hub
+
+**Windows x64 · 0.6.2**　[使用说明](docs/使用说明.md) · [构建与验收](#构建与验收) · [在副本中试装](docs/使用说明.md#在副本中试装) · [快照恢复](docs/使用说明.md#保存和回退)
+
+ComfyUI Hub 是一款独立的 Windows 桌面启动器。想试一个新工作流时，先看它需要哪些插件和 Python 包，再在副本中安装和启动验证。确认可用后可以切换过去，原来的工作区仍然保留。
+
+![工作流检查页面，左侧勾选插件，右侧显示试装范围](docs/screenshots/workspace-flow.png)
+
+## 从工作流开始
+
+1. **创建工作区。** 复制纯净模板，或选择带 Custom Scripts 和 GGUF 的常用模板。根据硬件建议选择 Python、PyTorch 和 CUDA 组合，也可手动指定。首次安装需要联网获取依赖。
+2. **检查 JSON。** 在首页点「检查工作流」。Hub 分开列出输出节点、参数要求、画布控件和旁路节点。可以指定 GitHub 仓库及提交，或使用本地插件目录和 ZIP。
+3. **预览变更。** 合并解析勾选插件的依赖，列出包版本、依赖方、冲突和预计空间。先核对来源，再确认试装。
+4. **验证副本。** Hub 在本机临时启动 ComfyUI，检查节点、支持的选项和前端扩展。通过后可以留在原工作区或切换到副本。失败时不启用副本。
+5. **保留可用状态。** 创建带备注的快照。恢复前比较插件、依赖、工作流和标记，检查本机归档、共享运行环境和磁盘空间。恢复会生成一个新版本，旧版本仍可查看。
+
+| 预览变更 | 副本验证 | 快照差异 |
+| --- | --- | --- |
+| [![插件与依赖](docs/screenshots/workspace-review.png)](docs/screenshots/workspace-review.png) | [![节点和选项验证结果](docs/screenshots/workspace-success.png)](docs/screenshots/workspace-success.png) | [![恢复前的内容比较](docs/screenshots/workspace-snapshot-diff.png)](docs/screenshots/workspace-snapshot-diff.png) |
+
+**请只安装可信来源的插件。** 静态检查和预览不会运行插件。试装与日常启动会以当前用户权限执行插件代码。节点验证不提交生成任务，模型和画布效果需要在 ComfyUI 中确认。
+
+## 工作区和共享资源
+
+| 范围 | 内容 |
+| --- | --- |
+| 按内容复用 | 相同的 Python、PyTorch 和公共依赖。新增插件需要的私有包安装到副本 |
+| 各工作区独立 | 插件、私有包、工作流、输入、输出、日志和版本历史 |
+| 全局设置 | 启动预设、多个模型目录、下载镜像和代理 |
+| 本机快照 | 依赖原有共享运行环境与归档。不能单独作为跨机器备份 |
+
+## 构建与验收
+
+在 Windows x64 上用 PowerShell 7 进入仓库根目录，执行以下命令。
+
+```powershell
+.\scripts\build.ps1 -Test -Package
+```
+
+脚本会按固定版本下载并校验 .NET SDK、独立管理 Python、uv、运行时安装包和 ComfyUI 资源。构建缓存保存在 `.tools`。依赖全部缓存后可加 `-Offline`。仓库不包含模型、用户工作流和已安装的运行环境。
+
+- 可执行文件位于 `build/publish/ComfyUI-Hub/ComfyUI.Hub.exe`。日常使用建议完整解压 `dist/ComfyUI-Hub-0.6.2-win-x64.zip` 到固定的可写目录，运行根目录的 `ComfyUI.Hub.exe`。请保留旁边的 `app` 目录。
+- `-Test` 检查下载、版本管理、试装、快照和只读盘点。`-Package` 还会重新解压，验证运行时资源和空工作区。真实首装、第三方插件与显卡测试需单独执行，见[测试说明](tests/README.md)。
+- 已安装的工作区记录了绝对路径。升级前请先停服并备份，按[旧版升级步骤](docs/使用说明.md#第一次使用)在原目录更新。
+
+## 源码导航
+
+| 路径 | 职责 |
+| --- | --- |
+| [src/Desktop](src/Desktop/) | C#、WPF UI 和 .NET 10。工作区界面、工作流解析、任务队列与运行日志 |
+| [src/Backend](src/Backend/) | 独立管理 Python。安装、依赖解析、版本与快照事务、临时服务检查 |
+| [scripts](scripts/) | [构建脚本](scripts/build.ps1)与[打包校验](scripts/package.py) |
+| [tests](tests/) | Python 回归脚本和只在 Debug 构建中编入的 WPF 窗口测试 |
+| [docs](docs/) | [使用说明](docs/使用说明.md)和[实机截图](docs/screenshots/) |

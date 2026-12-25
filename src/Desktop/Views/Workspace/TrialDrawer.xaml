@@ -1,0 +1,142 @@
+<UserControl x:Class="Hub.TrialDrawer" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Background="#4813273B" KeyboardNavigation.TabNavigation="Cycle">
+    <UserControl.Resources>
+        <Style x:Key="Title" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="16"/>
+        </Style>
+        <Style x:Key="Label" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+            <Setter Property="Margin" Value="0,16,0,7"/>
+        </Style>
+        <Style x:Key="Piece" TargetType="Expander">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="BorderBrush" Value="#DAE4F0"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="Margin" Value="0,0,0,5"/>
+        </Style>
+    </UserControl.Resources>
+    <Border x:Name="Sheet" Width="508" Background="White" HorizontalAlignment="Right" CornerRadius="12,0,0,12">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="23,15,17,14">
+                <ui:Button x:Name="CloseButton" DockPanel.Dock="Right" Icon="{ui:SymbolIcon Dismiss20}" Padding="7"
+                           Click="Back" ToolTip="关闭 (Esc)" Appearance="Transparent"/>
+                <TextBlock x:Name="Heading" VerticalAlignment="Center" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <Border x:Name="Footer" DockPanel.Dock="Bottom" BorderBrush="#DBE4ED" BorderThickness="0,1,0,0" Background="#F5F8FC" CornerRadius="0,0,0,12" Padding="17,15">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <ui:Button x:Name="Aux" Content="下载中心" Click="GoDownloads" Margin="0,0,10,0" Visibility="Collapsed"/>
+                    <ui:Button x:Name="Secondary" Click="Back" Content="返回调整" Margin="0,0,10,0"/>
+                    <ui:Button x:Name="Primary" Click="DoAction" Appearance="Primary" MinWidth="120" HorizontalContentAlignment="Center"/>
+                </StackPanel>
+            </Border>
+            <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="24,0,19,22">
+                    <DockPanel x:Name="SourceLine" Margin="0,0,0,14">
+                        <Border DockPanel.Dock="Right" CornerRadius="4" Background="#DEF5EC" Padding="8,4" Margin="10,0,0,0">
+                            <TextBlock x:Name="Badge" Text="仅修改副本" FontSize="12" Foreground="#046B59"/>
+                        </Border>
+                        <TextBlock x:Name="Source" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                    </DockPanel>
+                    <Border x:Name="Alert" Padding="13,10" Background="#FFF0E8" CornerRadius="7" Visibility="Collapsed" Margin="0,0,0,12">
+                        <TextBlock x:Name="Error" FontSize="13" Foreground="#933D00" TextWrapping="Wrap" LineHeight="21"/>
+                    </Border>
+                    <StackPanel x:Name="Editor" Visibility="Collapsed">
+                        <TextBlock x:Name="Purpose" Style="{StaticResource Title}" TextWrapping="Wrap"/>
+                        <Border Style="{StaticResource Surface}" Background="#F4F8FE" Padding="14,12" Margin="0,12,0,0">
+                            <TextBlock x:Name="Evidence" Style="{StaticResource Caption}" LineHeight="23"/>
+                        </Border>
+                        <StackPanel x:Name="Fields">
+                            <TextBlock Text="GitHub 仓库" Style="{StaticResource Label}"/>
+                            <ui:TextBox x:Name="Repo" PlaceholderText="所有者/仓库名 或 https://github.com/…" AutomationProperties.Name="GitHub 仓库"/>
+                            <TextBlock Text="提交号（可选）" Style="{StaticResource Label}"/>
+                            <ui:TextBox x:Name="Commit" PlaceholderText="留空时，预览将锁定仓库的最新提交" AutomationProperties.Name="提交号"/>
+                            <TextBlock Text="也可以从本机复制" Style="{StaticResource Label}"/>
+                            <WrapPanel>
+                                <ui:Button Content="选择插件目录" Icon="{ui:SymbolIcon Folder20}" Click="ChooseFolder" Margin="0,0,7,5"/>
+                                <ui:Button Content="选择插件 ZIP" Click="ChooseZip" Margin="0,0,7,5"/>
+                                <ui:Button x:Name="ResetFile" Content="取消本地来源" Click="ClearLocal" Appearance="Transparent" Margin="0,0,0,5"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="Local" Foreground="#0067B8" FontSize="13" TextWrapping="Wrap"/>
+                            <TextBlock Style="{StaticResource Caption}" Margin="0,12,0,6" Text="预览只读取来源和依赖声明。试装将执行插件代码，请核对来源和版本。"/>
+                        </StackPanel>
+                        <ui:Button x:Name="Lookup" Content="在插件页查找" Click="Follow" Appearance="Transparent" Foreground="#0067C0" Margin="-8,12,0,0"/>
+                    </StackPanel>
+                    <StackPanel x:Name="Plan" Visibility="Collapsed">
+                        <TextBlock Text="副本名称" Style="{StaticResource Caption}" Margin="0,0,0,7"/>
+                        <ui:TextBox x:Name="NewName" MaxLength="60" Margin="0,0,0,13" TextChanged="NameChanged" AutomationProperties.Name="试装副本名称"/>
+                        <Expander x:Name="PluginGroup" Style="{StaticResource Piece}" IsExpanded="True">
+                            <ItemsControl x:Name="Plugins">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderThickness="0,1,0,0" BorderBrush="#E4EAF2" Padding="7,8">
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="新增" Foreground="#087653" FontSize="12" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Component}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding Origin}" Margin="0,3,0,0" FontSize="12" Foreground="#526884" TextTrimming="CharacterEllipsis" ToolTip="{Binding Details}"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Expander>
+                        <Expander x:Name="PackageGroup" Style="{StaticResource Piece}">
+                            <StackPanel>
+                                <CheckBox x:Name="ShowExisting" Content="包括已满足的直接依赖" Click="RenderPackages" Margin="5,0,0,7"/>
+                                <ItemsControl x:Name="Packages">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderThickness="0,1,0,0" BorderBrush="#E4EAF2" Padding="7,8" ToolTip="{Binding Rules}">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding State}" Foreground="#087653" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                                                    <StackPanel>
+                                                        <TextBlock FontWeight="SemiBold" TextWrapping="Wrap"><Run Text="{Binding Name,Mode=OneWay}"/>  <Run Text="{Binding Version,Mode=OneWay}"/></TextBlock>
+                                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" Margin="0,3,6,0" FontSize="12"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Expander>
+                        <Expander Header="共享运行环境    ·    保持不变" Style="{StaticResource Piece}">
+                            <TextBlock x:Name="Layers" Style="{StaticResource Caption}" Margin="8" LineHeight="22"/>
+                        </Expander>
+                        <TextBlock x:Name="SizeInfo" Style="{StaticResource Caption}" Margin="0,9,0,5"/>
+                        <TextBlock x:Name="Warnings" Style="{StaticResource Caption}" Margin="0,3" LineHeight="21"/>
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,7,0,0" Text="试装会执行所选插件并启动临时服务。请只安装可信来源。"/>
+                    </StackPanel>
+                    <StackPanel x:Name="ProgressArea">
+                        <Border x:Name="Success" Background="#E0F6EE" Padding="13,12" CornerRadius="6">
+                            <DockPanel>
+                                <ui:SymbolIcon Symbol="CheckmarkCircle20" FontSize="17" Foreground="#097965" Margin="0,0,9,0"/>
+                                <TextBlock x:Name="Succeeded" Foreground="#086552" FontSize="13" TextWrapping="Wrap" LineHeight="21"/>
+                            </DockPanel>
+                        </Border>
+                        <TextBlock x:Name="Step" Style="{StaticResource Title}" TextWrapping="Wrap" Margin="0,10,0,8"/>
+                        <ProgressBar x:Name="Progress" IsIndeterminate="True" Height="5" Margin="0,8,0,12"/>
+                        <TextBlock x:Name="Explain" Style="{StaticResource Caption}" LineHeight="24"/>
+                        <Border x:Name="Metrics" BorderThickness="1" BorderBrush="#E3EBF5" Background="#F5F8FC" CornerRadius="8" Margin="0,14,0,0" Padding="15,10">
+                            <ItemsControl x:Name="Stats">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,5">
+                                            <TextBlock Text="{Binding Value}" DockPanel.Dock="Right" FontSize="13" TextAlignment="Right" TextWrapping="Wrap" MaxWidth="272"/>
+                                            <TextBlock Text="{Binding Key}" Style="{StaticResource Caption}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                        <TextBlock x:Name="Hint" Style="{StaticResource Caption}" LineHeight="23" Margin="0,16,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</UserControl>

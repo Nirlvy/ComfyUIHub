@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>ComfyUI.Hub</AssemblyName>
+    <RootNamespace>Hub</RootNamespace>
+    <Version>0.6.2</Version>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <Compile Include="../../tests/Desktop/*.cs" Link="Tests/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <Content Include="../../.tools/analysis/**/*" Link="analysis/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Backend/*.py" Link="analysis/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Backend/wheels.json" Link="analysis/wheels.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../.tools/bootstrap/python.zip" Link="runtime/python.zip" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../.tools/bootstrap/python312.zip;../../.tools/bootstrap/core.zip;../../.tools/bootstrap/gguf.zip;../../.tools/bootstrap/scripts.zip" Link="runtime/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../.tools/bootstrap/uv-0.14.0.data/scripts/uv.exe" Link="runtime/uv.exe" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../.tools/bootstrap/uv-0.14.0.dist-info/licenses/*" Link="notices/uv/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,229 @@
+namespace Hub;
+
+internal enum WorkflowArea { Output, Option, Node, Canvas, Unknown, Skipped }
+
+internal sealed record WorkflowFinding(WorkflowArea Area, string Title, string Reason, string Evidence,
+    string? Search = null, string? Component = null, string[]? Types = null, TrialOption? Requirement = null)
+{
+    public string Category => Area switch
+    {
+        WorkflowArea.Output => "输出路径",
+        WorkflowArea.Option => "节点选项",
+        WorkflowArea.Node => "其他节点",
+        WorkflowArea.Canvas => "画布控件",
+        WorkflowArea.Skipped => "旁路或禁用",
+        _ => "待确认"
+    };
+    public string Action => Component != null ? "查看版本" :
+        Search == null ? "" : Area == WorkflowArea.Option ? "查看候选" : "查找插件";
+    public string Accent => Area is WorkflowArea.Output or WorkflowArea.Option ? "#935200" : "#375E88";
+    public string Tint => Area is WorkflowArea.Output or WorkflowArea.Option ? "#FFF2DD" : "#EAF2FB";
+}
+
+internal sealed record WorkflowReport(int Total, int Subgraphs, int Skipped, int MatchedTypes, int Available,
+    int CheckedOptions, bool HasOutput, int CanvasControls, WorkflowFinding[] Findings, WorkflowFinding[] Inactive, string[] Details)
+{
+    internal string Summary
+    {
+        get
+        {
+            if (Total == 0) return "工作流里还没有节点";
+            int Count(params WorkflowArea[] areas) => Findings.Count(x => areas.Contains(x.Area));
+            var parts = new List<string>();
+            if (Count(WorkflowArea.Output, WorkflowArea.Node) is > 0 and var nodes) parts.Add($"{nodes} 组节点");
+            if (Count(WorkflowArea.Option) is > 0 and var options) parts.Add($"{options} 个选项");
+            if (Count(WorkflowArea.Canvas) is > 0 and var controls) parts.Add($"{controls} 组画布控件");
+            if (Count(WorkflowArea.Unknown) is > 0 and var other) parts.Add($"{other} 项待确认");
+            return parts.Count == 0 ? Available > 0 ? "已检查的节点和选项未发现缺项" : "清单未发现明确缺项" :
+                "请核对   " + string.Join("  ·  ", parts);
+        }
+    }
+}
+
+// Installation evidence and live registration are deliberately separate. An identifier from
+// a workflow can suggest a search term, never a repository URL, install path or command.
+internal static class WorkflowCheck
+{
+    private const string Core = "comfy-core";
+    private const string Frontend = "rgthree-comfy";
+    private sealed record Use(WorkflowNode Node, string? Provider, string? Component, bool OnPath, bool Canvas);
+
+    internal static WorkflowReport Analyze(WorkflowGraph graph, WorkspaceItem workspace, NodeRegistry? live,
+        Plugin[]? inventory = null)
+    {
+        var sources = Installed(workspace, inventory);
+        var path = graph.Trace(live);
+        var findings = new List<WorkflowFinding>();
+        var inactive = new List<WorkflowFinding>();
+        var details = new List<string>();
+        var pending = new List<Use>();
+        var matched = new HashSet<string>();
+        var provided = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var offline = new HashSet<string>();
+        var choices = new List<(WorkflowNode Node, WorkflowOption Option, bool Unsupported)>();
+        int checkedOptions = 0, canvasControls = 0;
+        foreach (var node in graph.Nodes)
+        {
+            if (node.Type is "Note" or "MarkdownNote" or "Reroute" or "PrimitiveNode") continue;
+            bool canvas = node.Type is "Fast Groups Bypasser (rgthree)" or "Fast Groups Muter (rgthree)";
+            var provider = Provider(node, canvas);
+            string? component = sources.GetValueOrDefault(provider ?? "") ??
+                sources.GetValueOrDefault(node.Repository ?? "");
+            var use = new Use(node, provider, component, path.Contains(node.Key), canvas);
+            if (node.Skipped) { pending.Add(use); continue; }
+            if (Guid.TryParse(node.Type, out _))
+            {
+                findings.Add(new(WorkflowArea.Unknown, "缺少子图定义", "请检查原工作流是否完整。", node.Location));
+                continue;
+            }
+            var schema = live?.Find(node.Type);
+            if (canvas)
+            {
+                if (component == null) pending.Add(use);
+                else
+                {
+                    canvasControls++;
+                    details.Add($"{node.Location}  {component} 已登记，画布控件需在浏览器中确认。");
+                }
+                continue;
+            }
+            if (schema != null)
+            {
+                matched.Add(node.Type);
+                if (schema.Module is { } module && module.StartsWith("custom_nodes.", StringComparison.Ordinal))
+                {
+                    string actual = module["custom_nodes.".Length..].Split('.')[0];
+                    if (!provided.TryGetValue(actual, out var types)) provided[actual] = types = [];
+                    types.Add(node.Type);
+                    if (provider != null && !actual.Equals(component ?? provider, StringComparison.OrdinalIgnoreCase) &&
+                        !actual.Equals(node.Repository?.Split('/').Last(), StringComparison.OrdinalIgnoreCase))
+                        findings.Add(new(WorkflowArea.Unknown, node.Type, $"工作流标注 {provider}，实际由 {actual} 提供。",
+                            node.Location + "  请核对同名节点。", Component: sources.GetValueOrDefault(actual)));
+                }
+            }
+            else if (live != null || (provider != Core && component == null)) pending.Add(use);
+            else offline.Add(component ?? "ComfyUI");
+
+            foreach (var option in node.Options)
+            {
+                var offered = schema?.Options.GetValueOrDefault(option.Field);
+                if (option.Value != null && offered != null)
+                {
+                    checkedOptions++;
+                    if (offered.Contains(option.Value))
+                    {
+                        details.Add($"{node.Location}  {node.Type}.{option.Field} = {option.Value}   ·   服务已列出");
+                        continue;
+                    }
+                }
+                if (live != null && schema == null) continue;
+                if (live == null && option.Value != null && Candidate(option) == null)
+                {
+                    details.Add($"{node.Location}  {node.Type}.{option.Field} = {option.Value}   ·   待启动核对");
+                    continue;
+                }
+                choices.Add((node, option, offered != null && option.Value != null));
+            }
+        }
+
+        foreach (var group in pending.GroupBy(x => (x.Node.Skipped, Provider: x.Provider?.ToUpperInvariant(),
+                     Type: x.Provider == null ? x.Node.Type : "", x.Component)))
+        {
+            var first = group.First();
+            var provider = first.Provider;
+            var component = first.Component;
+            var references = group.OrderByDescending(x => x.OnPath).Select(x => x.Node).ToArray();
+            string title = provider ?? first.Node.Type;
+            string evidence = Evidence(references);
+            if (first.Node.Skipped)
+            {
+                inactive.Add(new(WorkflowArea.Skipped, title, $"{references.Length} 个节点，启用后再检查。", evidence,
+                    provider != Core && component == null ? provider : null, component,
+                    references.Select(n => n.Type).Distinct().ToArray()));
+                continue;
+            }
+            bool core = provider == Core;
+            string reason = first.Canvas ? "按节点名推断来源。分组开关需要前端扩展。" :
+                core ? "服务未注册这些本体节点，请核对 ComfyUI 版本。" :
+                component != null ? $"已安装 {component}，但服务未列出节点。请检查版本和启动日志。" :
+                provider == null ? live == null ? "文件未注明来源，启动后可核对。" : "服务未列出该类型，来源待确认。" :
+                live == null ? "安装清单中未找到对应插件。" : "服务未列出节点，安装清单也没有该插件。";
+            var area = first.Canvas ? WorkflowArea.Canvas :
+                provider == null ? WorkflowArea.Unknown : group.Any(x => x.OnPath) ? WorkflowArea.Output : WorkflowArea.Node;
+            if (!first.Canvas && provider != null && group.All(x => x.Node.Package == null && x.Node.Repository == null))
+                reason += " 来源按节点名推断。";
+            findings.Add(new(area, core ? "ComfyUI 本体" : title, reason, evidence,
+                core || component != null ? null : provider, core ? "ComfyUI" : component,
+                references.Select(n => n.Type).Distinct().ToArray()));
+        }
+
+        foreach (var group in choices.GroupBy(x => (x.Node.Type, x.Option.Field, x.Option.Value, x.Unsupported)))
+        {
+            var (node, option, unsupported) = group.First();
+            string? candidate = Candidate(option);
+            string? component = sources.GetValueOrDefault(candidate ?? "");
+            string reason = option.Value == null ? "动态输入或控件位置不明确，请在画布中核对。" :
+                unsupported ? "当前服务没有这个选项。" :
+                live == null ? "启动这个工作区后可核对该选项。" : "服务未给出可核对的选项列表。";
+            if (candidate != null) reason += $" 候选来源为 {candidate}。";
+            string locations = string.Join("、", group.Take(4).Select(x => x.Node.Location));
+            string evidence = $"{locations}  {node.Type}.{option.Field}" + (group.Any(x => x.Option.External) ? "  ·  子图外层传入" : "");
+            findings.Add(new(WorkflowArea.Option, option.Value ?? option.Field, reason, evidence, candidate, component,
+                Requirement: option.Value != null ? new(node.Type, option.Field, option.Value) : null));
+        }
+        if (offline.Count > 0) details.Insert(0, "已登记，节点待启动核对    " + string.Join("、", offline.Order().Take(24)));
+        foreach (var (plugin, types) in provided)
+            details.Add($"{plugin}    " + string.Join("、", types.Order().Take(24)));
+        var others = matched.Except(provided.Values.SelectMany(t => t)).Order().ToArray();
+        if (others.Length > 0) details.Add("服务已注册    " + string.Join("、", others.Take(60)));
+        return new(graph.Total, graph.Subgraphs, graph.Nodes.Count(n => n.Skipped), matched.Count, live?.Count ?? 0,
+            checkedOptions, path.Count > 0, canvasControls, findings.OrderBy(f => f.Area).ThenBy(f => f.Title).ToArray(),
+            inactive.ToArray(), details.ToArray());
+    }
+
+    private static string Evidence(WorkflowNode[] nodes)
+    {
+        var types = nodes.GroupBy(n => n.Type).Select(group =>
+            string.Join("、", group.Take(4).Select(n => n.Location)) + " " + group.Key).ToArray();
+        return string.Join("   ·   ", types.Take(6)) + (types.Length > 6 ? $" 等 {types.Length} 种节点" : "");
+    }
+
+    private static string? Candidate(WorkflowOption option) =>
+        option is { Field: "scheduler", Value: "beta57" } ? "RES4LYF" : null;
+
+    private static string? Provider(WorkflowNode node, bool canvas)
+    {
+        if (canvas) return Frontend;
+        if (node.Package != null) return node.Package.Equals(Core, StringComparison.OrdinalIgnoreCase) ? Core : node.Package;
+        if (node.Repository != null) return node.Repository.Split('/')[1];
+        return node.Type switch
+        {
+            "UnetLoaderGGUF" or "UnetLoaderGGUFAdvanced" or "CLIPLoaderGGUF" or "DualCLIPLoaderGGUF" => "ComfyUI-GGUF",
+            "PixaromaSeed" or "PixaromaSaveVideo" or "PixaromaGroupSwitch" or "PixaromaMonitor" or "PixaromaRunTimer" => "ComfyUI-Pixaroma",
+            "ComfyUI-PerfectVideoResolution" => "ComfyUI-PerfectVideoResolution",
+            "QwenVL_Unified" => "ComfyUI-QwenVL-Mod",
+            "SaveImage" or "PreviewImage" or "EmptyLatentImage" or "KSampler" or "KSamplerAdvanced" or
+                "KSamplerSelect" or "BasicScheduler" or "CLIPTextEncode" or "VAEDecode" or "CheckpointLoaderSimple" => Core,
+            _ => null
+        };
+    }
+
+    private static Dictionary<string, string> Installed(WorkspaceItem workspace, Plugin[]? inventory)
+    {
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, pin) in workspace.Active.Sources)
+        {
+            if (name == "ComfyUI") continue;
+            names[name] = name;
+            foreach (var repo in new[] { pin.Repo, workspace.Bindings?.GetValueOrDefault(name) })
+                if (!string.IsNullOrWhiteSpace(repo))
+                {
+                    names.TryAdd(repo, name);
+                    names.TryAdd(repo.Split('/').Last(), name);
+                }
+        }
+        foreach (var plugin in inventory ?? [])
+            if (plugin.Enabled) names.TryAdd(plugin.Name, plugin.Name);
+        return names;
+    }
+}

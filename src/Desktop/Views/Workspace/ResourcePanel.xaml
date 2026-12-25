@@ -1,0 +1,27 @@
+<UserControl x:Class="Hub.ResourcePanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <StackPanel>
+        <DockPanel Margin="0,0,0,12">
+            <ComboBox x:Name="Kind" DockPanel.Dock="Left" MinWidth="166" Margin="0,0,10,0" SelectionChanged="Changed">
+                <ComboBoxItem Content="基础组件"/><ComboBoxItem Content="插件"/><ComboBoxItem Content="Python 包"/>
+            </ComboBox>
+            <ui:TextBox x:Name="Filter" PlaceholderText="搜索名称、版本或工作区" TextChanged="Changed" ClearButtonEnabled="True"/>
+        </DockPanel>
+        <TextBlock x:Name="Summary" TextWrapping="Wrap" Foreground="#526478" FontSize="13" Margin="0,0,0,11"/>
+        <Border CornerRadius="9" BorderBrush="#DFE5EB" BorderThickness="1" Padding="6" Background="White">
+            <DataGrid x:Name="Grid" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"
+                      HeadersVisibility="Column" RowHeight="37" ColumnHeaderHeight="38" GridLinesVisibility="Horizontal"
+                      Background="White" BorderThickness="0" HorizontalGridLinesBrush="#EDF1F5" MaxHeight="432" MinHeight="120">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="1.35*"/>
+                    <DataGridTextColumn Header="版本" Binding="{Binding Version}" Width="*"/>
+                    <DataGridTextColumn Header="当前使用的工作区" Binding="{Binding Using}" Width="1.7*"/>
+                    <DataGridTextColumn Header="历史引用" Binding="{Binding History}" Width="86"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </Border>
+        <TextBlock x:Name="Location" TextWrapping="Wrap" Foreground="#526478" FontSize="13" Margin="0,12,0,0"/>
+    </StackPanel>
+</UserControl>

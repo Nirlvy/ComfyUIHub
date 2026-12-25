@@ -1,0 +1,169 @@
+<UserControl x:Class="Hub.HomePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <UserControl.Resources>
+      <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="Workspace/WorkflowArt.xaml"/>
+            <ResourceDictionary Source="Vista.xaml"/>
+        </ResourceDictionary.MergedDictionaries>
+        <Style x:Key="Pane" TargetType="Border">
+            <Setter Property="CornerRadius" Value="10"/><Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#DFE5EB"/><Setter Property="Background" Value="White"/>
+            <Setter Property="Padding" Value="20,17"/><Setter Property="Margin" Value="0,0,0,12"/>
+        </Style>
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="#506378"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="SectionTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="18"/><Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Sym" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="20"/><Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,14,0"/><Setter Property="Foreground" Value="#0067C0"/>
+        </Style>
+      </ResourceDictionary>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="0,0,6,0">
+        <Border Style="{StaticResource Pane}" Padding="0" BorderBrush="#C9DFF1">
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0,0.4" EndPoint="1,0.6">
+                <GradientStop Color="#F2F9FF"/><GradientStop Offset=".65" Color="#E2F0FE"/><GradientStop Offset="1" Color="#C6DDFA"/>
+            </LinearGradientBrush>
+          </Border.Background>
+          <Grid MinHeight="184">
+            <ContentControl Content="背景" ContentTemplate="{StaticResource Vista}" IsHitTestVisible="False" HorizontalContentAlignment="Right"
+                            Height="198" VerticalAlignment="Bottom" HorizontalAlignment="Right" Opacity=".98" Margin="0,0,1,1"/>
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="70*"/><ColumnDefinition Width="30*"/></Grid.ColumnDefinitions>
+                <StackPanel Margin="27,18,8,18" VerticalAlignment="Center">
+                    <TextBlock x:Name="State" Foreground="#29527A" Text="首次使用" FontWeight="SemiBold" FontSize="13"/>
+                    <TextBlock x:Name="Title" Text="创建第一个工作区" TextTrimming="CharacterEllipsis" FontSize="26" FontWeight="SemiBold" Margin="0,8,0,7"/>
+                    <ComboBox x:Name="Work" DisplayMemberPath="Name" Margin="-6,4,0,3" Style="{StaticResource TitlePicker}" FontSize="27"
+                              HorizontalAlignment="Left" SelectionChanged="ChooseWorkspace" AutomationProperties.Name="工作区"/>
+                    <TextBlock x:Name="Summary" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" LineHeight="19"/>
+                    <StackPanel x:Name="LaunchRow" Orientation="Horizontal" Margin="0,14,0,0">
+                        <ui:Button x:Name="Launch" Content="启动 ComfyUI" Click="LaunchClick" Appearance="Primary" Padding="19,9" Icon="{ui:SymbolIcon Play20}"/>
+                        <ui:Button Content="检查工作流" Click="Workflows" Padding="17,9" Margin="10,0,0,0" Icon="{ui:SymbolIcon DocumentSearch20}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+          </Grid>
+        </Border>
+        <Border x:Name="Welcome" Style="{StaticResource Pane}">
+            <StackPanel>
+                <TextBlock Text="选择起点" Style="{StaticResource SectionTitle}"/>
+                <TextBlock x:Name="PythonStatus" Style="{StaticResource Caption}" Margin="0,7,0,13"/>
+                <UniformGrid Columns="2">
+                    <DockPanel Margin="0,0,12,0">
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Sym}" Text="&#xE7C3;"/>
+                        <StackPanel><TextBlock FontWeight="SemiBold" Text="纯净工作区"/>
+                            <TextBlock Text="仅安装本体和必需依赖，适合从零开始。" Style="{StaticResource Caption}" Margin="0,6,0,12"/>
+                            <ui:Button Content="复制纯净模板" Tag="clean" Click="UseTemplate" Appearance="Primary"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="12,0,0,0">
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Sym}" Text="&#xE74C;"/>
+                        <StackPanel><TextBlock FontWeight="SemiBold" Text="常用工作区"/>
+                            <TextBlock Text="附带 Custom Scripts 画布增强和 GGUF 加载插件。" Style="{StaticResource Caption}" Margin="0,6,0,12"/>
+                            <ui:Button Content="复制常用模板" Tag="common" Click="UseTemplate"/>
+                        </StackPanel>
+                    </DockPanel>
+                </UniformGrid>
+            </StackPanel>
+        </Border>
+        <Border x:Name="LaunchPane" Style="{StaticResource Pane}" Visibility="Collapsed">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="1.05*"/><ColumnDefinition Width="1.03*"/></Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,18,0">
+                        <TextBlock Text="ComfyUI 本体" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+                        <DockPanel>
+                            <ui:Button DockPanel.Dock="Right" Icon="{ui:SymbolIcon MoreHorizontal20}" ToolTip="管理本体版本" AutomationProperties.Name="管理本体版本"
+                                       Appearance="Transparent" Click="Versions" Margin="5,0,0,0" Padding="6,7"/>
+                            <ComboBox x:Name="Core" HorizontalAlignment="Stretch" SelectionChanged="ChoiceChanged" AutomationProperties.Name="ComfyUI 本体"/>
+                        </DockPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Margin="0,0,18,0">
+                        <TextBlock Text="启动预设" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+                        <ComboBox x:Name="Profile" HorizontalAlignment="Stretch" SelectionChanged="ChoiceChanged" AutomationProperties.Name="启动预设"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="注意力后端" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+                        <DockPanel MinHeight="34">
+                            <ui:Button DockPanel.Dock="Right" Content="启动参数" Click="OpenArgs" Appearance="Transparent" Foreground="#0067C0" Padding="6,4" Margin="4,0,0,0"/>
+                            <TextBlock x:Name="Attention" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Grid>
+                <TextBlock x:Name="RunHint" Style="{StaticResource Caption}" Margin="0,10,0,0" Visibility="Collapsed"/>
+            </StackPanel>
+        </Border>
+        <StackPanel x:Name="RecentPane" Visibility="Collapsed">
+            <DockPanel Margin="0,5,0,0">
+                <ui:Button DockPanel.Dock="Right" Content="管理工作流" Click="Workflows" Appearance="Transparent" Foreground="#0067C0" Padding="7,5"/>
+                <TextBlock x:Name="WorkflowCount" Text="工作流" Style="{StaticResource SectionTitle}"/>
+            </DockPanel>
+            <Border Style="{StaticResource Surface}" Margin="0,10,0,16">
+                <Grid>
+                    <ItemsControl x:Name="Recent">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Click="OpenRecent" HorizontalAlignment="Stretch" Cursor="Hand" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Fill" MinHeight="71" CornerRadius="8" Background="Transparent" Padding="18,8" BorderThickness="0,0,0,1" BorderBrush="#E7EDF5">
+                                                <ContentPresenter/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Fill" Property="Background" Value="#EFF6FF"/></Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <DockPanel>
+                                        <ContentControl Width="31" Height="36" Content="工作流" ContentTemplate="{StaticResource FileArt}" Margin="0,0,13,0"/>
+                                        <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"
+                                                   VerticalAlignment="Center" Foreground="#476589" Margin="16,0,0,0"/>
+                                        <Border DockPanel.Dock="Right" Background="{Binding Tint}" VerticalAlignment="Center" CornerRadius="5" Padding="8,4" Margin="10,0,0,0">
+                                            <TextBlock Text="{Binding Status}" FontSize="12" Foreground="{Binding Accent}"/>
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" Foreground="#14263B" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Summary}" Foreground="#506984" FontSize="12.5" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="RecentHint" Style="{StaticResource Caption}" Margin="19,20"/>
+                </Grid>
+            </Border>
+        </StackPanel>
+        <Border Style="{StaticResource Pane}">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button Content="软件目录" Tag="root" Click="OpenFolder" Margin="0,0,8,0" Icon="{ui:SymbolIcon Folder20}"/>
+                    <ui:Button Content="模型目录" Tag="models" Click="OpenFolder" Icon="{ui:SymbolIcon Folder20}"/>
+                </StackPanel>
+                <Border VerticalAlignment="Center" Width="38" Height="38" Margin="0,0,13,0" CornerRadius="8" Background="#E3F1FF">
+                    <ui:SymbolIcon Symbol="DeveloperBoard24" Foreground="#0067C0" FontSize="20"/>
+                </Border>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                    <TextBlock x:Name="Adapter" Text="正在检测硬件…" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <DockPanel Margin="0,4,0,0">
+                        <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center"><Hyperlink Click="OpenEnvironment" Foreground="#0067C0" TextDecorations="None" FontSize="13">环境维护</Hyperlink></TextBlock>
+                        <TextBlock x:Name="Hardware" Foreground="#506378" FontSize="12.5" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+                    </DockPanel>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <TextBlock x:Name="Notice" Style="{StaticResource Caption}" Foreground="#A23221" Margin="0,0,0,6"/>
+      </StackPanel>
+    </ScrollViewer>
+</UserControl>

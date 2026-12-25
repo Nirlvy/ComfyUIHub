@@ -1,0 +1,268 @@
+<ui:FluentWindow x:Class="Hub.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:local="clr-namespace:Hub"
+    Title="ComfyUI Hub" Width="1250" Height="805" MinWidth="940" MinHeight="620"
+    WindowStartupLocation="CenterScreen" ExtendsContentIntoTitleBar="True"
+    Background="#EDF2F8" Foreground="#14263B" FontFamily="Microsoft YaHei UI" FontSize="14"
+    PreviewKeyDown="KeyPressed">
+    <Window.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#DFE5EB"/>
+            <Setter Property="Padding" Value="20,16"/>
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#52677F"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+        <Style x:Key="H2" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="19"/>
+        </Style>
+        <Style x:Key="Glyph" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,13,0"/>
+        </Style>
+        <Style x:Key="Nav" TargetType="RadioButton">
+            <Setter Property="Margin" Value="0,2"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="GroupName" Value="section"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid Background="Transparent">
+                            <Border x:Name="bg" CornerRadius="7"/>
+                            <Border x:Name="accent" CornerRadius="2" Width="3" Height="20" HorizontalAlignment="Left"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0">
+                                <TextBlock Style="{StaticResource Glyph}" Text="{TemplateBinding Tag}"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bg" Property="Background" Value="#DEE8F5"/></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="accent" Property="Background" Value="#0067C0"/>
+                                <Setter TargetName="bg" Property="Background" Value="#D7E4F4"/>
+                                <Setter Property="Foreground" Value="#005FAE"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <EventSetter Event="Checked" Handler="Navigate"/>
+        </Style>
+        <Style x:Key="PageTab" TargetType="RadioButton" BasedOn="{StaticResource SectionTab}">
+            <Setter Property="GroupName" Value="workspace"/>
+            <EventSetter Event="Checked" Handler="Navigate"/>
+        </Style>
+    </Window.Resources>
+    <Grid Background="#EDF2F8">
+        <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition/></Grid.RowDefinitions>
+        <ui:TitleBar Title="ComfyUI Hub" Height="48" FontWeight="SemiBold">
+            <ui:TitleBar.Icon><ui:SymbolIcon Symbol="Layer24" Foreground="#0067C0" FontSize="22"/></ui:TitleBar.Icon>
+        </ui:TitleBar>
+        <Grid Grid.Row="1" x:Name="Shell">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="194"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <DockPanel Margin="10,12,10,16">
+                <StackPanel DockPanel.Dock="Bottom">
+                    <Border x:Name="RunningLink" Background="#FFFFFF" BorderBrush="#D5E1EC" BorderThickness="1" CornerRadius="8"
+                            Margin="2,8,2,16" Padding="10" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock x:Name="RunningLabel" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="RunningStatus" Style="{StaticResource Hint}" Margin="0,4,0,8"/>
+                            <ui:Button Content="查看运行日志" Click="OpenLog" HorizontalAlignment="Stretch" Padding="4,5"/>
+                        </StackPanel>
+                    </Border>
+                    <RadioButton x:Name="SettingsNav" Style="{StaticResource Nav}" Tag="&#xE713;" Content="通用设置"/>
+                    <TextBlock Text="ComfyUI Hub   0.6.2" Style="{StaticResource Hint}" Margin="15,11,0,0" FontSize="12"/>
+                </StackPanel>
+                <StackPanel>
+                    <RadioButton x:Name="HomeNav" Style="{StaticResource Nav}" Tag="&#xE80F;" Content="首页" Click="BackToHome"/>
+                    <RadioButton x:Name="WorkNav" Style="{StaticResource Nav}" Tag="&#xE8F1;" Content="工作区" Click="WorkClicked" ToolTip="管理工作区  (Ctrl + O)"/>
+                    <RadioButton x:Name="InstallNav" Style="{StaticResource Nav}" Tag="&#xE7B8;" Content="环境维护"/>
+                    <RadioButton x:Name="QueueNav" Style="{StaticResource Nav}" Tag="&#xE896;" Content="下载中心"/>
+                </StackPanel>
+            </DockPanel>
+            <Border Grid.Column="1" CornerRadius="12,0,0,0" Background="#F5F7FA" BorderBrush="#DDE5EC" BorderThickness="1,1,0,0" Padding="30,21,28,18">
+                <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,5,15">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel x:Name="WorkTop" Orientation="Horizontal" Visibility="Collapsed">
+                                <TextBlock x:Name="WorkState" VerticalAlignment="Center" Style="{StaticResource Hint}" Margin="0,0,14,0"/>
+                                <ui:Button x:Name="WorkStart" Content="启动 ComfyUI" Click="WorkLaunch" Icon="{ui:SymbolIcon Play20}" Margin="0,0,6,0"/>
+                                <ui:Button Icon="{ui:SymbolIcon MoreHorizontal20}" Click="MoreWork" ToolTip="工作区操作" Padding="7,5" AutomationProperties.Name="工作区操作">
+                                    <ui:Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="复制工作区" Click="CopyCurrent"/>
+                                            <MenuItem Header="重新盘点  (F5)" Click="Rescan"/>
+                                            <MenuItem Header="检查依赖" Click="InspectEnvironment"/>
+                                            <MenuItem Header="预览依赖清单" Click="ShowPlan"/>
+                                            <Separator/>
+                                            <MenuItem Header="打开输入目录" Click="WorkFolder" Tag="input"/>
+                                            <MenuItem Header="打开输出目录" Click="WorkFolder" Tag="output"/>
+                                            <MenuItem Header="打开当前版本目录" Click="WorkFolder" Tag="version"/>
+                                        </ContextMenu>
+                                    </ui:Button.ContextMenu>
+                                </ui:Button>
+                            </StackPanel>
+                            <ui:Button x:Name="Refresh" Click="Rescan" IsEnabled="False" Content="重新盘点" Margin="0,0,8,0" ToolTip="重新盘点当前工作区  (F5)"/>
+                            <ui:Button x:Name="Browse" Click="NewFromHome" Content="新建工作区" Icon="{ui:SymbolIcon Add20}" ToolTip="选择运行环境和只读模板"/>
+                            <ui:Button x:Name="BackHome" Click="BackToHome" Content="返回首页" Visibility="Collapsed"/>
+                        </StackPanel>
+                        <DockPanel LastChildFill="True">
+                            <TextBlock x:Name="PageTitle" Text="首页" FontSize="25" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="Divider" Style="{StaticResource Glyph}" FontSize="13" Margin="12,0,5,0" Foreground="#667D95" Text="&#xE76C;" Visibility="Collapsed"/>
+                            <ComboBox x:Name="CurrentWorkspace" DisplayMemberPath="Name" SelectionChanged="SwitchWorkspace" HorizontalAlignment="Left"
+                                Style="{StaticResource TitlePicker}" FontSize="22" Visibility="Collapsed" AutomationProperties.Name="当前工作区"/>
+                        </DockPanel>
+                    </DockPanel>
+                    <StackPanel Grid.Row="1">
+                        <Border x:Name="Sections" Visibility="Collapsed" Margin="0,2,0,17" BorderBrush="#DAE2ED" BorderThickness="0,0,0,1">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="OverviewNav" Style="{StaticResource PageTab}" Content="概览"/>
+                                <RadioButton x:Name="WorkflowNav" Style="{StaticResource PageTab}" Content="工作流"/>
+                                <RadioButton x:Name="PluginNav" Style="{StaticResource PageTab}" Content="插件" Click="ReturnToPlugins"/>
+                                <RadioButton x:Name="PackageNav" Style="{StaticResource PageTab}" Content="Python 包" Click="ReturnToPackages"/>
+                                <RadioButton x:Name="SnapshotNav" Style="{StaticResource PageTab}" Content="快照"/>
+                                <RadioButton x:Name="VersionNav" Style="{StaticResource PageTab}" Visibility="Collapsed"/>
+                                <RadioButton x:Name="IssueNav" Style="{StaticResource PageTab}" Visibility="Collapsed"/>
+                                <RadioButton x:Name="PlanNav" Style="{StaticResource PageTab}" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
+                        <WrapPanel x:Name="Checks" Visibility="Collapsed" Margin="0,0,0,8">
+                            <RadioButton x:Name="ProblemsNav" Style="{StaticResource PageTab}" GroupName="checks" Content="依赖问题"/>
+                            <RadioButton x:Name="EntryNav" Style="{StaticResource PageTab}" GroupName="checks" Content="启动入口"/>
+                            <RadioButton x:Name="NoteNav" Style="{StaticResource PageTab}" GroupName="checks" Content="盘点说明"/>
+                        </WrapPanel>
+                        <ProgressBar x:Name="Busy" IsIndeterminate="True" Height="3" Visibility="Collapsed"/>
+                        <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,0,0,12" Visibility="Collapsed"/>
+                    </StackPanel>
+                    <local:HomePage x:Name="Home" Grid.Row="2"/>
+                    <local:RunPanel x:Name="Run" Grid.Row="2" Visibility="Collapsed"/>
+                    <local:SnapshotPanel x:Name="Backups" Grid.Row="2" Visibility="Collapsed"/>
+                    <local:WorkflowPanel x:Name="Flows" Grid.Row="2" Visibility="Collapsed"/>
+                    <local:WorkspacePage x:Name="WorkspaceView" Grid.Row="2" Visibility="Collapsed"/>
+                    <Grid x:Name="Planner" Grid.Row="2" Visibility="Collapsed">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,14" TextWrapping="Wrap"
+                            Text="根据当前工作区的安装清单计算依赖。此处仅预览，不会更改文件。"/>
+                        <Grid Grid.Row="1">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="262"/><ColumnDefinition Width="15"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource Card}" Padding="15,14">
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Top">
+                                        <TextBlock Style="{StaticResource H2}" Text="需要的插件"/>
+                                        <ui:TextBox x:Name="PickSearch" Margin="0,11,0,8" PlaceholderText="筛选插件" TextChanged="PickFilter" ClearButtonEnabled="True"/>
+                                    </StackPanel>
+                                    <StackPanel DockPanel.Dock="Bottom">
+                                        <Border Height="1" Background="#E1E6ED" Margin="0,10"/>
+                                        <CheckBox x:Name="Extras" Content="带上模板与离线文档" IsChecked="True" Click="PlanChanged"/>
+                                        <ui:TextBox x:Name="Manual" Margin="0,6,0,10" PlaceholderText="另保留的包名，逗号分隔" ToolTip="例如 sageattention, triton-windows。只接受已安装的发行名。" TextChanged="PlanChanged"/>
+                                        <ui:Button x:Name="RunPlan" Appearance="Primary" HorizontalAlignment="Stretch" Click="Preview" Content="计算预览"/>
+                                    </StackPanel>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel x:Name="Picks"/>
+                                    </ScrollViewer>
+                                </DockPanel>
+                            </Border>
+                            <Grid Grid.Column="2">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/>
+                                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Border Style="{StaticResource Card}" Background="#E7F3FF" BorderBrush="#C8E4FE" Padding="16,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Python 工具包  ·  估算" Foreground="#005A9F" FontSize="13"/>
+                                        <TextBlock x:Name="PlanTotal" Text="先选择组合，再计算预览" FontWeight="SemiBold" FontSize="21" Margin="0,4" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="PlanHint" Style="{StaticResource Hint}" TextWrapping="Wrap" Text="不选插件可直接查看本体所需的包。"/>
+                                    </StackPanel>
+                                </Border>
+                                <DockPanel Grid.Row="1" Margin="0,13,0,10">
+                                    <ComboBox x:Name="KeepFilter" DockPanel.Dock="Left" SelectedIndex="0" SelectionChanged="PlanFilter" MinWidth="116">
+                                        <ComboBoxItem Content="需要保留"/><ComboBoxItem Content="不带入"/><ComboBoxItem Content="需要核对"/>
+                                    </ComboBox>
+                                    <ui:TextBox x:Name="PlanSearch" PlaceholderText="查找包或依赖方" Margin="8,0,0,0" ClearButtonEnabled="True" TextChanged="PlanFilter"/>
+                                </DockPanel>
+                                <Border Grid.Row="2" Style="{StaticResource Card}" Padding="4">
+                                    <Grid>
+                                        <DataGrid x:Name="PlanTable" AutoGenerateColumns="False" SelectionMode="Single" HeadersVisibility="Column"
+                                                  IsReadOnly="True" BorderThickness="0" CanUserAddRows="False" CanUserDeleteRows="False"
+                                                  CanUserResizeRows="False" RowHeight="34" ColumnHeaderHeight="35" EnableRowVirtualization="True"
+                                                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EDF1F5" SelectionChanged="PlanDetails">
+                                            <DataGrid.Resources>
+                                                <Style x:Key="PlanCell" TargetType="TextBlock">
+                                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                                    <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                                </Style>
+                                            </DataGrid.Resources>
+                                            <DataGrid.Columns>
+                                                <DataGridTextColumn Header="工具包" Binding="{Binding Name}" ElementStyle="{StaticResource PlanCell}" Width="2*"/>
+                                                <DataGridTextColumn Header="版本" Binding="{Binding DisplayVersion}" ElementStyle="{StaticResource PlanCell}" Width="1.15*"/>
+                                                <DataGridTextColumn Header="记录大小" Binding="{Binding Size}" ElementStyle="{StaticResource PlanCell}" SortMemberPath="RecordBytes" Width="1.1*"/>
+                                                <DataGridTextColumn Header="检查结果" Binding="{Binding PlanStatus}" ElementStyle="{StaticResource PlanCell}" Width="1.4*"/>
+                                            </DataGrid.Columns>
+                                        </DataGrid>
+                                        <TextBlock x:Name="PlanEmpty" Text="等待计算" IsHitTestVisible="False" Style="{StaticResource Hint}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+                                <TextBox x:Name="PlanEvidence" Grid.Row="3" Margin="0,9,0,7" Height="78" VerticalContentAlignment="Top" TextWrapping="Wrap"
+                                         VerticalScrollBarVisibility="Auto" IsReadOnly="True" Background="White" Padding="10,6" FontSize="13"/>
+                                <TextBlock Grid.Row="4" Style="{StaticResource Hint}" TextWrapping="Wrap"
+                                    Text="按已安装包的 RECORD 去重估算。未计解释器、本体、插件文件和未登记的文件。仅预览，不会安装或卸载。"/>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                    <Grid x:Name="Catalog" Grid.Row="2" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                            <RowDefinition Height="3*"/><RowDefinition Height="Auto"/><RowDefinition Height="2*"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel>
+                            <ui:Button DockPanel.Dock="Right" x:Name="CheckFlow" Content="检查工作流" Click="ShowWorkflows" Margin="10,0,0,9" Visibility="Collapsed"/>
+                            <ui:Button DockPanel.Dock="Right" x:Name="PackageCheck" Content="检查依赖" Click="InspectEnvironment" Margin="8,0,0,9" Visibility="Collapsed"/>
+                            <ui:Button DockPanel.Dock="Right" x:Name="PackageAction" Content="更换私有包版本" Click="UpgradePackage" Margin="10,0,0,9" Visibility="Collapsed"/>
+                            <StackPanel x:Name="PluginActions" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed" Margin="12,0,0,10">
+                                <ui:Button Content="搜索与导入" Click="FindPlugin"/>
+                                <ui:Button Content="版本与来源" Click="PluginVersions" Appearance="Primary" Margin="8,0,0,0"/>
+                            </StackPanel>
+                        <TextBlock x:Name="Explanation" Style="{StaticResource Hint}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                        </DockPanel>
+                        <DockPanel Grid.Row="1" Margin="0,0,0,12">
+                            <TextBlock x:Name="Count" DockPanel.Dock="Right" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                            <ui:TextBox x:Name="Search" PlaceholderText="搜索名称或依赖方  (Ctrl + F)" TextChanged="Filter" MinHeight="36" ClearButtonEnabled="True"/>
+                        </DockPanel>
+                        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="4">
+                            <Grid>
+                                <DataGrid x:Name="Table" IsReadOnly="True" SelectionMode="Single" AutoGenerateColumns="False"
+                                          CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False" HeadersVisibility="Column"
+                                          EnableRowVirtualization="True" RowHeight="37" ColumnHeaderHeight="38" GridLinesVisibility="Horizontal"
+                                          SelectionChanged="RowSelected" Background="White" BorderThickness="0" HorizontalGridLinesBrush="#EDF1F5">
+                                </DataGrid>
+                                <TextBlock Text="没有符合条件的记录" x:Name="Empty" Style="{StaticResource Hint}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <DockPanel Grid.Row="3" Margin="0,14,0,9">
+                            <ui:Button x:Name="KeepItem" DockPanel.Dock="Right" Visibility="Collapsed" Click="KeepSelected" Content="保护" Margin="8,0,0,0"/>
+                            <ui:Button x:Name="Related" Content="查看依赖包" Click="Trace" DockPanel.Dock="Right" Visibility="Collapsed"/>
+                            <TextBlock x:Name="DetailTitle" Style="{StaticResource H2}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                        <TextBox Grid.Row="4" x:Name="Details" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                 VerticalContentAlignment="Top" Background="White" Padding="14,10" BorderBrush="#DFE5EB" BorderThickness="1"
+                                 FontFamily="Cascadia Mono, Microsoft YaHei UI" FontSize="13" TextBlock.LineHeight="22"/>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+        <local:TrialDrawer Grid.Row="1" x:Name="Trial" Visibility="Collapsed"/>
+    </Grid>
+</ui:FluentWindow>

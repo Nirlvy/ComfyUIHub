@@ -1,0 +1,316 @@
+<UserControl x:Class="Hub.WorkspacePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:Hub"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <UserControl.Resources>
+        <Style x:Key="Tile" TargetType="Border">
+            <Setter Property="BorderBrush" Value="#DBE4ED"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="17,12"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+        </Style>
+        <Style x:Key="Muted" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#49637B"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Section" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </UserControl.Resources>
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+            <DockPanel x:Name="FolderRow" Margin="0,0,10,9">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                    <ui:Button x:Name="Reload" Content="刷新" Click="Refresh" Margin="8,0,0,0"/>
+                </StackPanel>
+                <TextBlock x:Name="Location" Text="应用目录 · ComfyUI-HubData" VerticalAlignment="Center" Style="{StaticResource Muted}" Margin="0,0,10,0"/>
+            </DockPanel>
+            <ProgressBar x:Name="Progress" IsIndeterminate="True" Height="3" Margin="0,6,0,0" Visibility="Collapsed"/>
+            <TextBlock x:Name="State" Style="{StaticResource Muted}" Margin="0,3,0,6" MaxHeight="64"/>
+            <Border x:Name="Job" Style="{StaticResource Tile}" Background="#F2F8FF" Visibility="Collapsed">
+                <StackPanel>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <ui:Button x:Name="Pause" Content="暂停" Click="PauseJob"/>
+                            <ui:Button x:Name="Cancel" Content="取消" Click="CancelJob" Margin="8,0,0,0"/>
+                            <ui:Button x:Name="Retry" Content="重试" Click="RetryJob"/>
+                            <ui:Button x:Name="ToWork" Content="查看工作区" Click="ViewWorkspaces" Appearance="Primary"/>
+                            <ui:Button x:Name="Dismiss" Content="收起" Click="DismissJob" Margin="8,0,0,0"/>
+                        </StackPanel>
+                        <TextBlock x:Name="Stage" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <ProgressBar x:Name="JobProgress" Margin="0,7" Height="5"/>
+                    <TextBlock x:Name="JobDetails" Style="{StaticResource Muted}"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+        <DockPanel x:Name="InstallBar" DockPanel.Dock="Bottom" Margin="0,8,10,10">
+            <ui:Button x:Name="NewGroup" DockPanel.Dock="Right" Content="创建副本" Appearance="Primary" Icon="{ui:SymbolIcon ArrowDownload24}" Click="AddGroup"/>
+            <ui:Button x:Name="AddToQueue" DockPanel.Dock="Right" Content="加入队列" Click="EnqueueInstall" Margin="0,0,8,0"/>
+            <TextBlock x:Name="Space" Style="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        </DockPanel>
+        <Grid>
+        <local:SettingsPanel x:Name="Settings" Visibility="Collapsed"/>
+        <Grid x:Name="QueuePage" Margin="0,0,6,0" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Border Style="{StaticResource Tile}" Background="#E8F4FF" BorderBrush="#CCDFF4">
+                <DockPanel>
+                    <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <ui:Button x:Name="StartList" Content="开始队列" Click="RunWaiting" Appearance="Primary"/>
+                        <ui:Button x:Name="StopList" Content="完成当前后暂停" Click="StopAfter" Margin="8,0,0,0"/>
+                    </WrapPanel>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock x:Name="QueueStats" Style="{StaticResource Section}"/>
+                        <TextBlock x:Name="QueueHint" Style="{StaticResource Muted}" Margin="0,5,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <DockPanel Grid.Row="1" Margin="0,5,0,12">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                    <ui:Button x:Name="QueueNew" Content="添加环境安装" Icon="{ui:SymbolIcon Add24}" Click="ViewInstaller"/>
+                    <ui:Button x:Name="ClearList" Content="清除已完成" Click="ForgetDone" Margin="8,0,0,0"/>
+                </StackPanel>
+                <TextBlock Text="任务记录" Style="{StaticResource Section}"/>
+            </DockPanel>
+            <Border Grid.Row="2" Style="{StaticResource Tile}" Padding="6,5">
+                <Grid>
+                    <ListBox x:Name="Tasks" SelectionChanged="TaskPicked" BorderThickness="0"
+                             HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Row" CornerRadius="6" Background="Transparent" Padding="5,2" Margin="1"
+                                                    BorderThickness="1" BorderBrush="Transparent">
+                                                <Grid>
+                                                    <Border x:Name="Marker" HorizontalAlignment="Left" Width="3" CornerRadius="1.5" Margin="0,10"/>
+                                                    <ContentPresenter Margin="7,1,0,1"/>
+                                                </Grid>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="#F2F6FB"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="#E5F1FE"/>
+                                                    <Setter TargetName="Marker" Property="Background" Value="#0067C0"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                    <Setter TargetName="Row" Property="BorderBrush" Value="#7CAEDD"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="6,7" ToolTip="{Binding Summary}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="82"/><ColumnDefinition/><ColumnDefinition Width="105"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Status}" Foreground="{Binding Color}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" Margin="0,0,16,0">
+                                        <TextBlock Foreground="#14263B" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Summary}" Foreground="#506982" FontSize="12.5" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" Text="{Binding When}" Foreground="#526980" FontSize="13" VerticalAlignment="Center"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <StackPanel x:Name="QueueBlank" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock Text="暂时没有下载任务" Style="{StaticResource Section}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="在环境维护中创建安装任务，或在工作区中试装插件、恢复快照。" Style="{StaticResource Muted}" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <StackPanel Grid.Row="3">
+                <TextBlock x:Name="TaskInfo" Style="{StaticResource Muted}" Margin="0,0,0,8" MaxHeight="54"/>
+                <WrapPanel Margin="0,0,0,12">
+                    <ui:Button x:Name="RunTask" Content="继续任务" Click="RunSelected" Appearance="Primary"/>
+                    <ui:Button x:Name="Prioritize" Content="移到队首" Click="MoveFirst" Margin="8,0,0,0"/>
+                    <ui:Button x:Name="RemoveTask" Content="移除记录" Click="RemoveSelected" Margin="8,0,0,0"/>
+                </WrapPanel>
+                <Border Style="{StaticResource Tile}" Margin="0">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Orientation="Horizontal">
+                            <ui:Button Content="刷新" Click="RefreshCache"/>
+                            <ui:Button x:Name="PurgeCache" Content="清理下载缓存" Click="ClearCache" Margin="8,0,0,0"/>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock FontWeight="SemiBold" Text="工具包缓存"/>
+                            <TextBlock x:Name="CacheStats" Text="正在统计…" Style="{StaticResource Muted}" Margin="0,3,8,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+        <local:VersionPanel x:Name="VersionPage" Visibility="Collapsed"/>
+        <ScrollViewer x:Name="WorkspaceBody" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="Commands" Margin="0,0,10,0">
+                <StackPanel x:Name="Installer">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <RadioButton x:Name="InstallTab" GroupName="maintenance" Style="{StaticResource SectionTab}" Content="基础环境" Checked="MaintenanceTab"/>
+                        <RadioButton x:Name="AssetsTab" GroupName="maintenance" Style="{StaticResource SectionTab}" Content="本机版本" Checked="MaintenanceTab"/>
+                    </StackPanel>
+                    <local:ResourcePanel x:Name="Assets" Visibility="Collapsed"/>
+                    <StackPanel x:Name="Installation">
+                    <Border Style="{StaticResource Tile}">
+                        <StackPanel>
+                            <TextBlock x:Name="InstalledPython" Style="{StaticResource Section}" TextWrapping="Wrap" Text="正在核对 Python…"/>
+                            <TextBlock x:Name="RuntimeSummary" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
+                            <TextBlock x:Name="Bundled" Style="{StaticResource Muted}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Tile}" Background="#E7F3FF" BorderBrush="#CDE3F7">
+                        <StackPanel>
+                            <DockPanel>
+                                <ui:Button x:Name="Redetect" Content="重新检测" DockPanel.Dock="Right" Click="CheckHardware" Icon="{ui:SymbolIcon ArrowClockwise24}"/>
+                                <TextBlock x:Name="HardwareTitle" Style="{StaticResource Section}" Text="正在检测硬件…" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <TextBlock x:Name="GpuInfo" Style="{StaticResource Muted}" Margin="0,4,0,2"/>
+                            <TextBlock x:Name="SystemInfo" Style="{StaticResource Muted}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Tile}">
+                        <StackPanel>
+                            <DockPanel>
+                                <CheckBox x:Name="Automatic" Content="使用推荐组合" DockPanel.Dock="Right" IsChecked="True" Click="SelectAutomatic"/>
+                                <TextBlock Style="{StaticResource Section}" Text="准备新工作区"/>
+                            </DockPanel>
+                            <DockPanel Margin="0,8,0,5">
+                                <TextBlock DockPanel.Dock="Left" Text="只读模板" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                <ComboBox x:Name="TemplateChoice" HorizontalAlignment="Stretch" SelectedIndex="0">
+                                    <ComboBoxItem Content="纯净工作区    ·    无第三方插件" Tag="clean"/>
+                                    <ComboBoxItem Content="常用工作区    ·    Custom Scripts 和 GGUF" Tag="common"/>
+                                </ComboBox>
+                            </DockPanel>
+                            <UniformGrid Columns="3" Margin="0,6,0,0" x:Name="Choices" IsEnabled="False">
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="Python" Margin="0,0,0,5"/>
+                                    <ComboBox x:Name="PythonChoice" HorizontalAlignment="Stretch"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="PyTorch" Margin="0,0,0,5"/>
+                                    <ComboBox x:Name="TorchChoice" HorizontalAlignment="Stretch"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="计算后端" Margin="0,0,0,5"/>
+                                    <ComboBox x:Name="Device" HorizontalAlignment="Stretch" SelectedValuePath="Key" DisplayMemberPath="Value"/>
+                                </StackPanel>
+                            </UniformGrid>
+                            <TextBlock x:Name="Advice" Style="{StaticResource Muted}" Margin="0,10,0,0"/>
+                            <TextBlock x:Name="Estimate" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <DockPanel Margin="2,0,0,8">
+                        <ui:Button DockPanel.Dock="Right" Content="镜像与代理" Click="GoToNetwork" Margin="10,0,0,0"/>
+                        <TextBlock x:Name="NetworkSummary" Style="{StaticResource Muted}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel x:Name="Overview">
+                    <Border x:Name="WorkspacesCard" Style="{StaticResource Tile}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,11">
+                                <ui:Button x:Name="LaunchButton" DockPanel.Dock="Right" Visibility="Collapsed" Click="Launch"/>
+                                <ui:Button DockPanel.Dock="Right" Content="检查依赖" Click="CheckInstalled" Margin="8,0,0,0"/>
+                                <ui:Button DockPanel.Dock="Right" Content="本机快照" Click="Backup" Margin="8,0,0,0"/>
+                                <ui:Button x:Name="NewWorkspace" Content="复制工作区" DockPanel.Dock="Right" Click="AddWorkspace" Margin="8,0,0,0"/>
+                                <ComboBox x:Name="Workspaces" Visibility="Collapsed" DisplayMemberPath="Name" SelectionChanged="Changed"/>
+                                <TextBlock Text="当前环境" Style="{StaticResource Section}"/>
+                            </DockPanel>
+                            <TextBlock x:Name="ActiveInfo" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="LocalInfo" Style="{StaticResource Muted}" Margin="0,6,0,10"/>
+                            <WrapPanel>
+                                <ui:Button Content="输入" Tag="input" Click="OpenDirectory" Margin="0,0,7,4"/>
+                                <ui:Button Content="输出" Tag="output" Click="OpenDirectory" Margin="0,0,7,4"/>
+                                <ui:Button Content="工作流" Tag="workflows" Click="OpenDirectory" Margin="0,0,7,4"/>
+                                <ui:Button Content="插件目录" Tag="plugins" Click="OpenDirectory" Margin="0,0,7,4"/>
+                                <ui:Button Content="运行日志" Click="ViewLog" Margin="0,0,7,4"/>
+                                <ui:Button Content="当前版本目录" Tag="version" Click="OpenDirectory" Margin="0,0,7,4"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="WelcomeTemplates" Style="{StaticResource Tile}" Background="#F4F9FF" BorderBrush="#CFE2F6">
+                        <StackPanel>
+                            <TextBlock Text="内置模板" Style="{StaticResource Section}"/>
+                            <TextBlock Style="{StaticResource Muted}" Text="只读，推荐复制后使用。副本可独立更换版本、安装插件和保存快照。" Margin="0,5,0,12"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <DockPanel Margin="0,0,16,0">
+                                    <ui:Button DockPanel.Dock="Right" Content="复制" VerticalAlignment="Center" Click="ChooseTemplate" Tag="clean" Margin="6,0,0,0" AutomationProperties.Name="复制纯净工作区"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="纯净工作区" FontWeight="SemiBold"/>
+                                        <TextBlock Style="{StaticResource Muted}" Text="最小运行环境，无第三方插件" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <Border Grid.Column="1" Background="#CDE0F5"/>
+                                <DockPanel Grid.Column="2" Margin="16,0,0,0">
+                                    <ui:Button DockPanel.Dock="Right" Content="复制" VerticalAlignment="Center" Click="ChooseTemplate" Tag="common" Margin="6,0,0,0" AutomationProperties.Name="复制常用工作区"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="常用工作区" FontWeight="SemiBold"/>
+                                        <TextBlock Style="{StaticResource Muted}" Text="Custom Scripts + GGUF" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="FirstHint" Style="{StaticResource Muted}" Text="还没有可编辑的工作区。复制任意模板后，在环境维护中确认硬件推荐与安装位置。"/>
+                    <StackPanel x:Name="Details">
+                        <Border x:Name="GroupsCard" Style="{StaticResource Tile}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <ui:Button x:Name="Verify" Content="验证运行环境" Click="VerifyCurrent" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+                                    <ui:Button x:Name="ShowPackages" Content="共享依赖" Click="ViewShared" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+                                    <TextBlock Text="Python 与 PyTorch" Style="{StaticResource Section}"/>
+                                </DockPanel>
+                                <DockPanel Margin="0,10,0,6">
+                                    <ui:Button x:Name="Switch" Content="切换环境" DockPanel.Dock="Right" Click="SwitchGroup" Margin="10,0,0,0"/>
+                                    <ComboBox x:Name="Groups" DisplayMemberPath="Label" HorizontalAlignment="Stretch" SelectionChanged="Changed"/>
+                                </DockPanel>
+                                <TextBlock x:Name="GroupInfo" Style="{StaticResource Muted}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="FastPlugins" Style="{StaticResource Tile}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <ui:Button x:Name="InstallPlugins" DockPanel.Dock="Right" Content="添加到工作区" Click="InstallSelected"/>
+                                    <TextBlock Text="快捷安装插件" Style="{StaticResource Section}"/>
+                                </DockPanel>
+                                <WrapPanel>
+                                    <CheckBox x:Name="Gguf" Content="GGUF 模型加载" Margin="0,0,24,0"/>
+                                    <CheckBox x:Name="CustomScripts" Content="Custom Scripts 画布增强"/>
+                                </WrapPanel>
+                                <TextBlock Text="更多插件与来源请前往「插件」。" Style="{StaticResource Muted}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Tile}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <ui:Button x:Name="Restore" Content="切换到此版本" DockPanel.Dock="Right" Click="RestoreVersion" Margin="10,0,0,0"/>
+                                    <ui:Button DockPanel.Dock="Right" Content="查看快照" Click="Backup" Margin="8,0,0,0"/>
+                                    <TextBlock Text="版本历史" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,12,0"/>
+                                    <ComboBox x:Name="History" DisplayMemberPath="Label" HorizontalAlignment="Stretch" SelectionChanged="ShowVersion"/>
+                                </DockPanel>
+                                <TextBlock x:Name="VersionInfo" Style="{StaticResource Muted}" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</UserControl>

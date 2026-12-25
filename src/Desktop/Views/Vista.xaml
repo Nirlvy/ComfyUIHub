@@ -1,0 +1,50 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <LinearGradientBrush x:Key="cloud" StartPoint=".15,1" EndPoint=".72,0">
+        <GradientStop Color="#a6e2ff" Offset="0"/>
+        <GradientStop Color="#469dfa" Offset=".65"/>
+        <GradientStop Color="#2572e3" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="ribbon" StartPoint=".45,0" EndPoint=".67,1">
+        <GradientStop Color="#bbf6ff" Offset="0"/>
+        <GradientStop Color="#47bdfd" Offset=".45"/>
+        <GradientStop Color="#125be6" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="twist" StartPoint=".6,1" EndPoint=".3,0">
+        <GradientStop Color="#111c98" Offset="0"/>
+        <GradientStop Color="#0758d3" Offset=".48"/>
+        <GradientStop Color="#71d9ff" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="light" StartPoint="0,.7" EndPoint=".95,.3">
+        <GradientStop Color="#eef8ff" Offset="0"/>
+        <GradientStop Color="#84deff" Offset=".52"/>
+        <GradientStop Color="#178dfa" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="violet" StartPoint=".14,.9" EndPoint=".87,.23">
+        <GradientStop Color="#c5c5ff" Offset="0"/>
+        <GradientStop Color="#688fff" Offset=".5"/>
+        <GradientStop Color="#4455d7" Offset="1"/>
+    </LinearGradientBrush>
+    <DataTemplate x:Key="Vista">
+        <Viewbox Stretch="Uniform" HorizontalAlignment="Right" ClipToBounds="True">
+            <Canvas Width="680" Height="248" ClipToBounds="True">
+                <Canvas.OpacityMask>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#00FFFFFF" Offset=".05"/>
+                        <GradientStop Color="#55FFFFFF" Offset=".4"/>
+                        <GradientStop Color="White" Offset=".63"/>
+                    </LinearGradientBrush>
+                </Canvas.OpacityMask>
+                <Path Fill="{StaticResource light}" Opacity=".55" Data="M140 248C310 124 400 207 480 86S601 27 710-12V248Z"/>
+                <Path Fill="{StaticResource cloud}" Data="M178 262C332 171 354 249 444 139S544-13 650 59L697 128V262Z"/>
+                <Path Fill="{StaticResource twist}" Data="M222 246C427 262 452 139 527 96S643 127 687 86V273H261Z"/>
+                <Path Fill="{StaticResource ribbon}" Data="M190 264C348 232 394 222 452 161S529 37 577 33C526 35 472 154 600 223L693 259Z"/>
+                <Path Fill="{StaticResource twist}" Data="M411 250C497 212 595 170 566 105C534 34 604 26 681 11V257Z"/>
+                <Path Fill="{StaticResource ribbon}" Data="M378 251C589 162 544 178 589 100S663 2 696 4L688 205Z"/>
+                <Path Fill="{StaticResource violet}" Data="M293 281C403 236 522 186 563 166S615 114 678 94V260Z"/>
+                <Path Fill="{StaticResource light}" Data="M175 271C390 192 487 241 608 174C648 151 666 130 696 130V252L349 305Z"/>
+                <Path Fill="{StaticResource twist}" Data="M434 270C532 213 668 238 690 139V284Z"/>
+                <Path Stroke="#70FFFFFF" StrokeThickness="1.5" Data="M180 269C390 192 487 241 608 174C648 151 666 130 696 130M317 232C470 200 489 46 572 33"/>
+            </Canvas>
+        </Viewbox>
+    </DataTemplate>
+</ResourceDictionary>
