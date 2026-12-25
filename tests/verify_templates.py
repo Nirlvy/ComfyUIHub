@@ -8,7 +8,7 @@ sys.path.insert(0, str(root / "src/Backend"))
 import bootstrap
 import workspace as ws
 
-bootstrap.TOOLS = root / ".tools/bootstrap"
+bootstrap.TOOLS = root / "build/publish/ComfyUI-Hub/app/runtime"
 parent = ws.checked(root / "build/checks/工作区验收")
 tag = uuid.uuid4().hex[:6]
 

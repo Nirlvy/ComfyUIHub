@@ -28,6 +28,8 @@
 
 ## 需要额外样本的回归
 
+先完成一次项目构建。这些脚本从 `build/publish/ComfyUI-Hub/app/runtime` 使用与便携版一致的 uv、Python 安装包和模板资源。
+
 - [prepare_versions.py](prepare_versions.py) 依赖本机现成的受管样本，按需复制一套共享层到新测试库。[verify_templates.py](verify_templates.py) 和 [verify_workspace_copy.py](verify_workspace_copy.py) 使用 CPU 测试库，后者还需要对应版本的本地 GGUF wheel。
 - 使用 `--gpu-workflows` 准备 GPU 测试库。加入两份指定名称的工作流副本后，[verify_trials.py](verify_trials.py) 接受包含五个已审查插件的目录。它会安装依赖并运行插件。追加 `--reject` 可以测缺少指定节点时的失败回退。
 - [Desktop](Desktop/) 里的窗口验收只编入 Debug 版。工作流回归先运行 `--smoke-features workflows`，再用上一项准备试装结果，以 `workflows-installed`、`trial`、`trial-view` 依次核对注册、安装、恢复和冲突提示。

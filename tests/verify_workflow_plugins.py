@@ -11,7 +11,7 @@ import workspace as ws
 parser = argparse.ArgumentParser()
 parser.add_argument("plugins", type=Path, help="reviewed local custom_nodes directory")
 args = parser.parse_args()
-bootstrap.TOOLS = root / ".tools/bootstrap"
+bootstrap.TOOLS = root / "build/publish/ComfyUI-Hub/app/runtime"
 parent = ws.checked(root / "build/checks/工作流验收")
 plugins = ws.checked(args.plugins)
 store = parent / ws.DATA_NAME

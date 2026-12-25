@@ -15,7 +15,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("plugins", type=Path)
 parser.add_argument("--reject", action="store_true", help="require a nonexistent node and verify rollback")
 args = parser.parse_args()
-bootstrap.TOOLS = root / ".tools/bootstrap"
+bootstrap.TOOLS = root / "build/publish/ComfyUI-Hub/app/runtime"
 parent = ws.checked(root / "build/checks/工作流验收")
 store = parent / ws.DATA_NAME
 plugins = ws.checked(args.plugins)

@@ -11,7 +11,7 @@ sys.path.insert(0, str(root / "src/Backend"))
 import bootstrap
 from workspace import action, DATA_NAME, checked
 
-bootstrap.TOOLS = root / ".tools/bootstrap"
+bootstrap.TOOLS = root / "build/publish/ComfyUI-Hub/app/runtime"
 parser = argparse.ArgumentParser()
 parser.add_argument("--gpu-workflows", action="store_true", help="prepare a separate CUDA workflow test library")
 gpu = parser.parse_args().gpu_workflows
