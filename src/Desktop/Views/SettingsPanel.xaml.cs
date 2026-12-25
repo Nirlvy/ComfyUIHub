@@ -51,6 +51,8 @@ public partial class SettingsPanel : UserControl
         Startup.Visibility = sender == StartTab ? Visibility.Visible : Visibility.Collapsed;
         Folders.Visibility = sender == FolderTab ? Visibility.Visible : Visibility.Collapsed;
         Network.Visibility = sender == NetworkTab ? Visibility.Visible : Visibility.Collapsed;
+        About.Visibility = sender == AboutTab ? Visibility.Visible : Visibility.Collapsed;
+        SaveBar.Visibility = sender == AboutTab ? Visibility.Collapsed : Visibility.Visible;
         Viewport.ScrollToHome();
     }
 
@@ -94,6 +96,7 @@ public partial class SettingsPanel : UserControl
         Port.Text = Saved.Port.ToString();
         var previous = Path.Combine(parent, "ComfyUI-HubData", "models");
         DefaultModels.Text = Directory.Exists(previous) ? previous : Path.Combine(parent, "models");
+        AboutRoot.Text = Path.Combine(parent, "ComfyUI-HubData");
         Paths.Items.Clear();
         foreach (var path in Saved.Models ?? []) Paths.Items.Add(path);
         drafts.Clear();
@@ -203,6 +206,7 @@ public partial class SettingsPanel : UserControl
     }
 
     private void OpenModels(object sender, RoutedEventArgs e) => Host.OpenPath("models");
+    private void OpenAppRoot(object sender, RoutedEventArgs e) => Host.OpenPath("root");
 
     private static string[] Mirrors(string text)
     {

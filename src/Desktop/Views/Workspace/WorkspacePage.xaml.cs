@@ -405,6 +405,8 @@ public partial class WorkspacePage : UserControl
             await Apply(ForCurrent("rollback", version: Version.Id), "版本已验证并切换。");
     }
 
+    internal void TriggerVerify() => VerifyCurrent(this, new());
+
     private async void VerifyCurrent(object sender, RoutedEventArgs e)
     {
         if (Item != null && Confirm($"验证「{Item.Name}」的文件、包版本和加载路径。"))

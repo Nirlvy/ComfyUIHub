@@ -4,15 +4,11 @@
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
     xmlns:local="clr-namespace:Hub"
     Title="ComfyUI Hub" Width="1250" Height="805" MinWidth="940" MinHeight="620"
-    WindowStartupLocation="CenterScreen" ExtendsContentIntoTitleBar="True"
-    Background="#EDF2F8" Foreground="#14263B" FontFamily="Microsoft YaHei UI" FontSize="14"
+    WindowStartupLocation="CenterScreen" ExtendsContentIntoTitleBar="True" WindowBackdropType="Mica"
+    Background="{StaticResource HubShellBg}" Foreground="{StaticResource HubTextPrimary}" FontFamily="Microsoft YaHei UI" FontSize="14"
     PreviewKeyDown="KeyPressed">
     <Window.Resources>
-        <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Background" Value="White"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="BorderBrush" Value="#DFE5EB"/>
+        <Style x:Key="Card" TargetType="Border" BasedOn="{StaticResource Surface}">
             <Setter Property="Padding" Value="20,16"/>
         </Style>
         <Style x:Key="Hint" TargetType="TextBlock">
@@ -73,16 +69,35 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="194"/><ColumnDefinition/></Grid.ColumnDefinitions>
             <DockPanel Margin="10,12,10,16">
                 <StackPanel DockPanel.Dock="Bottom">
-                    <Border x:Name="RunningLink" Background="#FFFFFF" BorderBrush="#D5E1EC" BorderThickness="1" CornerRadius="8"
-                            Margin="2,8,2,16" Padding="10" Visibility="Collapsed">
+                    <Border x:Name="RunningLink" Background="#FFFFFF" BorderBrush="#CBE0F4" BorderThickness="1" CornerRadius="9"
+                            Margin="2,8,2,14" Padding="11,10" Visibility="Collapsed">
                         <StackPanel>
-                            <TextBlock x:Name="RunningLabel" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="RunningStatus" Style="{StaticResource Hint}" Margin="0,4,0,8"/>
+                            <DockPanel>
+                                <Ellipse x:Name="RunningDot" DockPanel.Dock="Left" Width="7" Height="7" Fill="#128A57" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                <TextBlock x:Name="RunningLabel" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                            </DockPanel>
+                            <TextBlock x:Name="RunningStatus" Style="{StaticResource Hint}" Margin="0,4,0,9"/>
                             <ui:Button Content="查看运行日志" Click="OpenLog" HorizontalAlignment="Stretch" Padding="4,5"/>
                         </StackPanel>
                     </Border>
                     <RadioButton x:Name="SettingsNav" Style="{StaticResource Nav}" Tag="&#xE713;" Content="通用设置"/>
-                    <TextBlock Text="ComfyUI Hub   0.6.2" Style="{StaticResource Hint}" Margin="15,11,0,0" FontSize="12"/>
+                    <Button Click="OpenAbout" Cursor="Hand" HorizontalAlignment="Left" Margin="11,10,0,0" ToolTip="查看应用信息与帮助">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="VerBg" Background="Transparent" CornerRadius="5" Padding="5,3">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="ComfyUI Hub" Foreground="#52677F" FontSize="12"/>
+                                        <Border Background="#DDE8F5" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="0.6.2" Foreground="#355A80" FontSize="11" FontWeight="SemiBold"/>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="VerBg" Property="Background" Value="#DEE8F5"/></Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
                 </StackPanel>
                 <StackPanel>
                     <RadioButton x:Name="HomeNav" Style="{StaticResource Nav}" Tag="&#xE80F;" Content="首页" Click="BackToHome"/>
@@ -91,25 +106,39 @@
                     <RadioButton x:Name="QueueNav" Style="{StaticResource Nav}" Tag="&#xE896;" Content="下载中心"/>
                 </StackPanel>
             </DockPanel>
-            <Border Grid.Column="1" CornerRadius="12,0,0,0" Background="#F5F7FA" BorderBrush="#DDE5EC" BorderThickness="1,1,0,0" Padding="30,21,28,18">
+            <Border Grid.Column="1" CornerRadius="12,0,0,0" Background="{StaticResource HubCanvasBg}" BorderBrush="{StaticResource HubBorder}" BorderThickness="1,1,0,0" Padding="30,21,28,18">
                 <Grid>
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
                     <DockPanel Margin="0,0,5,15">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                             <StackPanel x:Name="WorkTop" Orientation="Horizontal" Visibility="Collapsed">
-                                <TextBlock x:Name="WorkState" VerticalAlignment="Center" Style="{StaticResource Hint}" Margin="0,0,14,0"/>
+                                <Border x:Name="WorkStateBadge" CornerRadius="12" Background="#EAF0F7" Padding="10,4" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse x:Name="WorkStateDot" Width="7" Height="7" Fill="#7A8FA6" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock x:Name="WorkState" VerticalAlignment="Center" Foreground="#455D75" FontSize="12.5"/>
+                                    </StackPanel>
+                                </Border>
                                 <ui:Button x:Name="WorkStart" Content="启动 ComfyUI" Click="WorkLaunch" Icon="{ui:SymbolIcon Play20}" Margin="0,0,6,0"/>
                                 <ui:Button Icon="{ui:SymbolIcon MoreHorizontal20}" Click="MoreWork" ToolTip="工作区操作" Padding="7,5" AutomationProperties.Name="工作区操作">
                                     <ui:Button.ContextMenu>
                                         <ContextMenu>
-                                            <MenuItem Header="复制工作区" Click="CopyCurrent"/>
-                                            <MenuItem Header="重新盘点  (F5)" Click="Rescan"/>
-                                            <MenuItem Header="检查依赖" Click="InspectEnvironment"/>
-                                            <MenuItem Header="预览依赖清单" Click="ShowPlan"/>
+                                            <MenuItem x:Name="MenuCopy" Header="复制当前工作区" Click="CopyCurrent"/>
+                                            <MenuItem x:Name="MenuSnapshot" Header="保存本机快照…" Click="QuickSnapshot"/>
                                             <Separator/>
-                                            <MenuItem Header="打开输入目录" Click="WorkFolder" Tag="input"/>
-                                            <MenuItem Header="打开输出目录" Click="WorkFolder" Tag="output"/>
-                                            <MenuItem Header="打开当前版本目录" Click="WorkFolder" Tag="version"/>
+                                            <MenuItem x:Name="MenuVerify" Header="验证运行环境" Click="VerifyWorkspace"/>
+                                            <MenuItem x:Name="MenuRescan" Header="重新盘点  (F5)" Click="Rescan"/>
+                                            <MenuItem x:Name="MenuCheckDeps" Header="依赖诊断与问题检查" Click="InspectEnvironment"/>
+                                            <MenuItem x:Name="MenuShowPlan" Header="预览依赖精简清单" Click="ShowPlan"/>
+                                            <Separator/>
+                                            <MenuItem Header="打开目录">
+                                                <MenuItem Header="输入目录 (input)" Click="WorkFolder" Tag="input"/>
+                                                <MenuItem Header="输出目录 (output)" Click="WorkFolder" Tag="output"/>
+                                                <MenuItem Header="工作流目录 (workflows)" Click="WorkFolder" Tag="workflows"/>
+                                                <MenuItem Header="插件目录 (custom_nodes)" Click="WorkFolder" Tag="plugins"/>
+                                                <MenuItem Header="运行日志 (logs)" Click="WorkFolder" Tag="logs"/>
+                                                <Separator/>
+                                                <MenuItem Header="当前版本目录" Click="WorkFolder" Tag="version"/>
+                                            </MenuItem>
                                         </ContextMenu>
                                     </ui:Button.ContextMenu>
                                 </ui:Button>
@@ -138,6 +167,11 @@
                                 <RadioButton x:Name="PlanNav" Style="{StaticResource PageTab}" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>
+                        <DockPanel x:Name="SubpageBar" Visibility="Collapsed" Margin="0,-4,0,11">
+                            <ui:Button x:Name="SubpageBack" DockPanel.Dock="Left" Appearance="Transparent" Foreground="{StaticResource HubAccent}"
+                                       Icon="{ui:SymbolIcon ArrowLeft20}" Padding="6,4" Click="ReturnFromSubpage" Margin="-6,0,8,0"/>
+                            <TextBlock x:Name="SubpageTitle" VerticalAlignment="Center" FontSize="13.5" Foreground="{StaticResource HubTextMuted}"/>
+                        </DockPanel>
                         <WrapPanel x:Name="Checks" Visibility="Collapsed" Margin="0,0,0,8">
                             <RadioButton x:Name="ProblemsNav" Style="{StaticResource PageTab}" GroupName="checks" Content="依赖问题"/>
                             <RadioButton x:Name="EntryNav" Style="{StaticResource PageTab}" GroupName="checks" Content="启动入口"/>

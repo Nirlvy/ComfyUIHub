@@ -3,12 +3,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <UserControl.Resources>
-        <Style x:Key="Group" TargetType="Border">
-            <Setter Property="BorderBrush" Value="#DFE5EB"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="9"/>
-            <Setter Property="Background" Value="White"/>
-            <Setter Property="Padding" Value="18,14"/>
+        <Style x:Key="Group" TargetType="Border" BasedOn="{StaticResource Surface}">
+            <Setter Property="Padding" Value="18,15"/>
             <Setter Property="Margin" Value="0,0,4,12"/>
         </Style>
         <Style x:Key="Sub" TargetType="TextBlock">
@@ -24,7 +20,7 @@
         </Style>
     </UserControl.Resources>
     <DockPanel>
-        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,6,0">
+        <DockPanel x:Name="SaveBar" DockPanel.Dock="Bottom" Margin="0,10,6,0">
             <ui:Button Content="保存设置" DockPanel.Dock="Right" Click="Save" Appearance="Primary" Padding="22,7"/>
             <TextBlock Text="启动设置与模型目录在下次启动时生效。" x:Name="Feedback" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
         </DockPanel>
@@ -32,6 +28,7 @@
             <RadioButton x:Name="StartTab" GroupName="Settings" Content="启动参数" Style="{StaticResource SectionTab}" Checked="SwitchTab"/>
             <RadioButton x:Name="FolderTab" GroupName="Settings" Content="模型目录" Style="{StaticResource SectionTab}" Checked="SwitchTab"/>
             <RadioButton x:Name="NetworkTab" GroupName="Settings" Content="镜像与代理" Style="{StaticResource SectionTab}" Checked="SwitchTab"/>
+            <RadioButton x:Name="AboutTab" GroupName="Settings" Content="关于" Style="{StaticResource SectionTab}" Checked="SwitchTab"/>
         </StackPanel>
         <ScrollViewer x:Name="Viewport" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <Grid Margin="0,0,6,0">
@@ -122,6 +119,36 @@
                             <ui:TextBox x:Name="ProxyAddress" Visibility="Collapsed" PlaceholderText="http://127.0.0.1:7890" Margin="12,0,0,0"/>
                         </DockPanel>
                         <TextBlock Text="代理仅用于 Hub 下载。工作区内的 ComfyUI 和本机服务不会继承此设置。" Style="{StaticResource Sub}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            <StackPanel x:Name="About" Visibility="Collapsed">
+                <Border Style="{StaticResource Group}">
+                    <StackPanel>
+                        <DockPanel>
+                            <Border DockPanel.Dock="Left" Width="42" Height="42" CornerRadius="10" Background="{StaticResource HubAccentSoft}" Margin="0,0,14,0">
+                                <ui:SymbolIcon Symbol="Layer24" Foreground="{StaticResource HubAccent}" FontSize="22"/>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="ComfyUI Hub" FontSize="19" FontWeight="SemiBold"/>
+                                    <Border Style="{StaticResource Pill}" Background="{StaticResource HubAccentSoft}" Margin="10,0,0,0">
+                                        <TextBlock Text="0.6.2 · Windows x64" Foreground="{StaticResource HubAccent}" FontSize="12" FontWeight="SemiBold"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,0" Text="独立 Windows 桌面启动器，支持工作区隔离、工作流副本试装与本机快照恢复。"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Group}">
+                    <StackPanel>
+                        <DockPanel>
+                            <ui:Button DockPanel.Dock="Right" Content="打开软件目录" Icon="{ui:SymbolIcon Folder20}" Click="OpenAppRoot"/>
+                            <TextBlock Text="应用与数据位置" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock x:Name="AboutRoot" Style="{StaticResource Sub}" FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI"/>
+                        <TextBlock Style="{StaticResource Sub}" Text="使用说明位于软件根目录的「使用说明.md」，第三方开源许可证位于「app\notices」目录。"/>
                     </StackPanel>
                 </Border>
             </StackPanel>

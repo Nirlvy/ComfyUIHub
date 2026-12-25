@@ -45,6 +45,9 @@ internal sealed class WorkflowChoice : INotifyPropertyChanged
     public bool Ready => Local != null || !string.IsNullOrWhiteSpace(Repo);
     public string Origin => Local != null ? "本地 · " + Path.GetFileName(Local) : Repo == null ?
         "请指定来源" : $"{Repo}  ·  {(Ref == null ? "预览时锁定最新提交" : Ref[..Math.Min(Ref.Length, 10)])}";
+    public string OriginShort => Local != null ? "本地 · " + Path.GetFileName(Local) : Repo ?? "待指定来源";
+    public string OriginColor => !Ready ? "#A04E00" : Local != null ? "#0B6B54" : "#56708A";
+    public string OriginTint => !Ready ? "#FFF2DC" : Local != null ? "#E2F6EE" : "#EEF4FA";
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private bool picked;
@@ -73,6 +76,9 @@ internal sealed class WorkflowChoice : INotifyPropertyChanged
         Ref = string.IsNullOrWhiteSpace(commit) ? null : commit.Trim().ToLowerInvariant();
         Local = path;
         PropertyChanged?.Invoke(this, new(nameof(Origin)));
+        PropertyChanged?.Invoke(this, new(nameof(OriginShort)));
+        PropertyChanged?.Invoke(this, new(nameof(OriginColor)));
+        PropertyChanged?.Invoke(this, new(nameof(OriginTint)));
     }
 
     internal static BatchChoice[] Merge(IEnumerable<WorkflowChoice> rows) =>

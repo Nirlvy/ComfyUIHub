@@ -38,7 +38,13 @@
                                     <TextBlock Foreground="{Binding LabelColor}" Text="{Binding Category}" FontSize="12"/>
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="#152C45"/>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Right" Background="{Binding OriginTint}" CornerRadius="4" Padding="6,2" Margin="8,0,0,0"
+                                                VerticalAlignment="Center" Visibility="{Binding Selectable,Converter={StaticResource Show}}">
+                                            <TextBlock Text="{Binding OriginShort}" FontSize="11.5" Foreground="{Binding OriginColor}" TextTrimming="CharacterEllipsis" MaxWidth="190"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="#152C45" VerticalAlignment="Center"/>
+                                    </DockPanel>
                                     <TextBlock Text="{Binding Subtitle}" FontSize="12.5" Foreground="#4C647F" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
                             </DockPanel>

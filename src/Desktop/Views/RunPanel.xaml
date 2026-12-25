@@ -3,7 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <DockPanel Margin="0,0,5,0">
-        <Border DockPanel.Dock="Top" Padding="17,13" Background="White" BorderBrush="#DAE3EC" BorderThickness="1" CornerRadius="10">
+        <Border DockPanel.Dock="Top" Style="{StaticResource Surface}" Padding="18,14">
             <StackPanel>
                 <DockPanel>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
@@ -30,10 +30,10 @@
             <ui:TextBox x:Name="Filter" PlaceholderText="搜索日志  (Ctrl + F)" ClearButtonEnabled="True"/>
         </DockPanel>
         <TextBlock x:Name="Foot" DockPanel.Dock="Bottom" Text="显示最近 2000 行，完整记录保存在工作区日志目录。" TextWrapping="Wrap" Margin="0,9,0,0" FontSize="12" Foreground="#506378"/>
-        <Border CornerRadius="8" Background="#142031" Padding="7">
-            <TextBox x:Name="Output" Style="{x:Null}" FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontSize="13" Padding="9,6"
+        <Border CornerRadius="9" Background="#142031" BorderBrush="#24354D" BorderThickness="1" Padding="10,9">
+            <TextBox x:Name="Output" Style="{x:Null}" FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontSize="13" Padding="6,4"
                     Foreground="#DAE9FA" Background="#142031" BorderThickness="0" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
-                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" TextBlock.LineHeight="20">
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" TextBlock.LineHeight="21">
                 <TextBox.Template><ControlTemplate TargetType="TextBox">
                     <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
                         <ScrollViewer x:Name="PART_ContentHost" Background="Transparent" Focusable="False"/>

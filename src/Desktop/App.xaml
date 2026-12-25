@@ -7,8 +7,23 @@
                 <ui:ThemesDictionary Theme="Light" />
                 <ui:ControlsDictionary />
             </ResourceDictionary.MergedDictionaries>
+            <!-- 统一语义色板 -->
+            <SolidColorBrush x:Key="HubShellBg" Color="#EDF2F8"/>
+            <SolidColorBrush x:Key="HubCanvasBg" Color="#F6F8FB"/>
+            <SolidColorBrush x:Key="HubCardBg" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="HubCardSubtleBg" Color="#F4F8FD"/>
+            <SolidColorBrush x:Key="HubBorder" Color="#DCE5EF"/>
+            <SolidColorBrush x:Key="HubBorderSubtle" Color="#E6EEF6"/>
+            <SolidColorBrush x:Key="HubTextPrimary" Color="#14263B"/>
+            <SolidColorBrush x:Key="HubTextMuted" Color="#50677F"/>
+            <SolidColorBrush x:Key="HubAccent" Color="#0067C0"/>
+            <SolidColorBrush x:Key="HubAccentSoft" Color="#E6F2FF"/>
+            <SolidColorBrush x:Key="HubSuccessBg" Color="#E2F6EE"/>
+            <SolidColorBrush x:Key="HubSuccessFg" Color="#076A51"/>
+            <SolidColorBrush x:Key="HubWarnBg" Color="#FFF2DD"/>
+            <SolidColorBrush x:Key="HubWarnFg" Color="#935200"/>
             <Style x:Key="TitlePicker" TargetType="ComboBox">
-                <Setter Property="Foreground" Value="#14263B"/>
+                <Setter Property="Foreground" Value="{StaticResource HubTextPrimary}"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="MaxDropDownHeight" Value="320"/>
                 <Setter Property="Template">
@@ -19,7 +34,7 @@
                                               IsChecked="{Binding IsDropDownOpen,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}">
                                     <ToggleButton.Template>
                                         <ControlTemplate TargetType="ToggleButton">
-                                            <Border x:Name="Bg" Background="Transparent" CornerRadius="5" Padding="6,4">
+                                            <Border x:Name="Bg" Background="Transparent" CornerRadius="6" Padding="7,4">
                                                 <ContentPresenter/>
                                             </Border>
                                             <ControlTemplate.Triggers>
@@ -38,8 +53,11 @@
                                 </ToggleButton>
                                 <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}"
                                        AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
-                                    <Border Background="White" CornerRadius="7" MinWidth="240" MaxWidth="580" Padding="5"
+                                    <Border Background="White" CornerRadius="8" MinWidth="240" MaxWidth="580" Padding="5" Margin="0,4,6,8"
                                             BorderThickness="1" BorderBrush="#C9D7E5" TextElement.FontWeight="Normal" TextElement.FontSize="14">
+                                        <Border.Effect>
+                                            <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.14" Color="#0F233A"/>
+                                        </Border.Effect>
                                         <ScrollViewer Height="Auto" MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto">
                                             <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
                                         </ScrollViewer>
@@ -51,19 +69,24 @@
                 </Setter>
             </Style>
             <Style x:Key="Surface" TargetType="Border">
-                <Setter Property="Background" Value="White"/>
-                <Setter Property="CornerRadius" Value="9"/>
+                <Setter Property="Background" Value="{StaticResource HubCardBg}"/>
+                <Setter Property="CornerRadius" Value="10"/>
                 <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="BorderBrush" Value="#D9E3EF"/>
+                <Setter Property="BorderBrush" Value="{StaticResource HubBorder}"/>
             </Style>
             <Style x:Key="Caption" TargetType="TextBlock">
-                <Setter Property="Foreground" Value="#50677F"/>
+                <Setter Property="Foreground" Value="{StaticResource HubTextMuted}"/>
                 <Setter Property="FontSize" Value="13"/>
                 <Setter Property="TextWrapping" Value="Wrap"/>
             </Style>
+            <Style x:Key="Pill" TargetType="Border">
+                <Setter Property="CornerRadius" Value="5"/>
+                <Setter Property="Padding" Value="8,3"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
             <Style x:Key="SectionTab" TargetType="RadioButton">
-                <Setter Property="Margin" Value="0,0,25,0"/>
-                <Setter Property="Padding" Value="1,5,1,10"/>
+                <Setter Property="Margin" Value="0,0,26,0"/>
+                <Setter Property="Padding" Value="2,6,2,11"/>
                 <Setter Property="Foreground" Value="#4B6077"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="Template">
@@ -78,7 +101,7 @@
                                 <Trigger Property="IsChecked" Value="True">
                                     <Setter Property="Foreground" Value="#005BA1"/>
                                     <Setter Property="FontWeight" Value="SemiBold"/>
-                                    <Setter TargetName="Accent" Property="Background" Value="#0067C0"/>
+                                    <Setter TargetName="Accent" Property="Background" Value="{StaticResource HubAccent}"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
                             </ControlTemplate.Triggers>

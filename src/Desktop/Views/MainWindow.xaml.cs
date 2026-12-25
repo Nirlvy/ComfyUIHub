@@ -69,7 +69,23 @@ public partial class MainWindow : FluentWindow
     {
         if (current == PlanNav || Checks.IsVisible) GoTo(PackageNav);
     }
+    private void ReturnFromSubpage(object sender, RoutedEventArgs e)
+    {
+        if (current == VersionNav) GoTo(PluginNav);
+        else if (current == PlanNav || Checks.IsVisible) GoTo(PackageNav);
+    }
     private void CopyCurrent(object sender, RoutedEventArgs e) => WorkspaceView.AddWorkspace(sender, e);
+    private void QuickSnapshot(object sender, RoutedEventArgs e)
+    {
+        GoTo(SnapshotNav);
+        Backups.OpenComposer();
+    }
+    private void VerifyWorkspace(object sender, RoutedEventArgs e) => WorkspaceView.TriggerVerify();
+    private void OpenAbout(object sender, RoutedEventArgs e)
+    {
+        GoTo(SettingsNav);
+        WorkspaceView.Settings.AboutTab.IsChecked = true;
+    }
     private void WorkFolder(object sender, RoutedEventArgs e) => WorkspaceView.OpenPath((string)((FrameworkElement)sender).Tag);
     private async void WorkLaunch(object sender, RoutedEventArgs e) => await StartSelected();
     private void InspectEnvironment(object sender, RoutedEventArgs e) { if (report != null) GoTo(IssueNav); }
@@ -80,10 +96,11 @@ public partial class MainWindow : FluentWindow
         var menu = button.ContextMenu!;
         menu.PlacementTarget = button;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
-        var rows = menu.Items.OfType<MenuItem>().ToArray();
-        rows[0].IsEnabled = WorkspaceView.NewWorkspace.IsEnabled;
-        rows[1].IsEnabled = Refresh.IsEnabled;
-        rows[2].IsEnabled = rows[3].IsEnabled = report != null;
+        MenuCopy.IsEnabled = WorkspaceView.NewWorkspace.IsEnabled;
+        MenuSnapshot.IsEnabled = WorkspaceView.NewWorkspace.IsEnabled;
+        MenuVerify.IsEnabled = WorkspaceView.Verify.IsEnabled;
+        MenuRescan.IsEnabled = Refresh.IsEnabled;
+        MenuCheckDeps.IsEnabled = MenuShowPlan.IsEnabled = report != null;
         menu.IsOpen = true;
     }
     internal void ShowHistory()
@@ -144,8 +161,14 @@ public partial class MainWindow : FluentWindow
         bool available = WorkspaceView.Item != null;
         var inWorkspace = WorkNav.IsChecked == true && available;
         Sections.Visibility = WorkTop.Visibility = CurrentWorkspace.Visibility = Divider.Visibility = ShowIf(inWorkspace);
-        WorkState.Text = Run.Active ? (WorkspaceView.Item != null && WorkspaceView.IsServing(WorkspaceView.Item.Id)
-            ? Run.Phase : "其他工作区运行中") : "●  未启动";
+        bool ownRunning = Run.Active && WorkspaceView.Item != null && WorkspaceView.IsServing(WorkspaceView.Item.Id);
+        WorkState.Text = Run.Active ? (ownRunning ? Run.Phase : "其他工作区运行中") : "未启动";
+        WorkStateDot.Fill = ownRunning ? new SolidColorBrush(Color.FromRgb(18, 138, 87)) :
+            Run.Active ? new SolidColorBrush(Color.FromRgb(166, 102, 0)) : new SolidColorBrush(Color.FromRgb(122, 143, 166));
+        WorkStateBadge.Background = ownRunning ? new SolidColorBrush(Color.FromRgb(226, 246, 238)) :
+            Run.Active ? new SolidColorBrush(Color.FromRgb(255, 242, 221)) : new SolidColorBrush(Color.FromRgb(234, 240, 247));
+        WorkState.Foreground = ownRunning ? new SolidColorBrush(Color.FromRgb(7, 106, 81)) :
+            Run.Active ? new SolidColorBrush(Color.FromRgb(147, 82, 0)) : new SolidColorBrush(Color.FromRgb(69, 93, 117));
         WorkStart.Content = Run.Active ? "运行日志" : "启动 ComfyUI";
         WorkStart.IsEnabled = Run.Active || WorkspaceView.LaunchButton.IsEnabled;
         PageTitle.Foreground = inWorkspace ? Brushes.SlateGray : Foreground;
@@ -336,6 +359,13 @@ public partial class MainWindow : FluentWindow
         Home.Visibility = Browse.Visibility = ShowIf(home);
         BackHome.Visibility = Run.Visibility = Visibility.Collapsed;
         Sections.Visibility = ShowIf(work && WorkspaceView.Item != null);
+        bool subpage = work && (page == VersionNav || page == PlanNav || checks);
+        SubpageBar.Visibility = ShowIf(subpage);
+        if (subpage)
+        {
+            SubpageBack.Content = page == VersionNav ? "返回插件列表" : "返回 Python 包";
+            SubpageTitle.Text = page == VersionNav ? "版本与来源管理" : page == PlanNav ? "预览依赖精简清单" : "环境与依赖诊断";
+        }
         Checks.Visibility = ShowIf(checks);
         Backups.Visibility = ShowIf(page == SnapshotNav);
         Planner.Visibility = ShowIf(page == PlanNav);
