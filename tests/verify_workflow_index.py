@@ -125,6 +125,47 @@ class IndexTests(unittest.TestCase):
         self.assertEqual(new["packages"], self.a["versions"][0]["packages"])
         self.assertEqual(ws.action(dict(parent=str(self.parent), action="list"))["workspaces"][2]["current"], new["id"])
 
+    def record_dependencies(self, requirements, manual, protected):
+        rev = self.a["versions"][0]
+        for name, text in requirements.items():
+            plugin = self.folder / "ComfyUI/custom_nodes" / name
+            (plugin / "requirements.txt").write_text(text)
+            rev["sources"][name]["digest"] = ws.fingerprint(ws.tree(plugin))[0]
+        rev["manifest"], rev["privateBytes"] = ws.manifest(self.folder)
+        rev["plan"]["extra"] = sorted(manual)
+        rev["requested"] = manual
+        self.scope["protected"] = self.a["protected"] = ["package:" + key for key in protected]
+        with sqlite3.connect(self.store / "catalog.sqlite") as db:
+            db.execute("UPDATE catalog SET body=? WHERE id=1", (json.dumps(catalog.compact(self.data)),))
+        db.close()
+        return rev
+
+    def test_install_after_omitting_a_plugin_with_private_dependencies(self):
+        self.add_packages([("movie", "codec"), ("codec", ""), ("paint", ""), ("manual", "")])
+        rev = self.record_dependencies({"Cinema": "movie\npaint\n", "Brush": "paint\n"},
+                                       {"manual": "manual==1.0"}, ["manual"])
+        copy = self.run_copy()["workspaces"][2]
+        request = dict(self.request, workspace=copy["id"], expected=copy["current"])
+        plugin = self.parent / "Third"
+        plugin.mkdir()
+        (plugin / "__init__.py").write_text("raise AssertionError('do not import')\n")
+        (plugin / "requirements.txt").write_text("torch\n")
+        doc = dict(file="a.json", digest=self.scope["files"]["a.json"],
+                   choices=[dict(component="Third", local=str(plugin), canvas=True)])
+        review = ws.action(dict(request, action="batch-review", workflows=[doc]))["result"]["batch"]
+        self.assertEqual(review["issues"], [])
+        self.assertEqual(review["downloadBytes"], 0)
+        with patch.object(ws, "probe"):
+            result = ws.action(dict(request, action="flow-apply", review=review["id"], manageLocal=True))
+        self.assertEqual(result["workspaces"][:2], self.data["workspaces"])
+        updated = result["workspaces"][2]
+        self.assertEqual(updated["protected"], ["package:manual"])
+        self.assertEqual(updated["versions"][0]["plan"]["plugins"], ["Brush", "Third"])
+        for version in updated["versions"]:
+            self.assertEqual(version["packages"], rev["packages"])
+            self.assertEqual(version["requested"], rev["requested"])
+            self.assertEqual(version["plan"]["extra"], ["codec", "manual", "movie"])
+
     def test_static(self):
         p = self.folder / "ComfyUI/custom_nodes/Brush"
         self.assertEqual(node_index.declarations(p, [1024, 9]), (["Painter"], ""))
@@ -187,6 +228,14 @@ class IndexTests(unittest.TestCase):
         return ws.action(dict(self.request, action="removal-review", component=plugin,
                               name=file, scope=scope))["result"]["removal"]
 
+    def apply_removal(self, plan):
+        def make_site(folder, *_):
+            path = folder / "venv/Lib/site-packages"
+            path.mkdir(parents=True)
+            return path
+        with patch.object(ws, "make_env", side_effect=make_site), patch.object(ws, "probe"):
+            return ws.action(dict(self.request, action="removal-apply", review=plan["id"]))["workspaces"]
+
     def test_batch_shared_canvas_reference_survives_rename_then_last_detach(self):
         def extension(name):
             path = self.parent / name
@@ -220,12 +269,7 @@ class IndexTests(unittest.TestCase):
         self.assertEqual(plan["plugins"], ["Solo"])
         self.assertTrue(any("Shared" in r and "video/renamed.json" in r for r in plan["retained"]))
 
-        def make_site(folder, *_):
-            path = folder / "venv/Lib/site-packages"
-            path.mkdir(parents=True)
-            return path
-        with patch.object(ws, "make_env", side_effect=make_site), patch.object(ws, "probe"):
-            space, control = ws.action(dict(self.request, action="removal-apply", review=plan["id"]))["workspaces"]
+        space, control = self.apply_removal(plan)
         self.assertEqual(control["current"], self.b["current"])
         self.request["expected"] = space["current"]
         self.scope["files"].pop("a.json")
@@ -244,12 +288,7 @@ class IndexTests(unittest.TestCase):
         self.assertRaisesRegex(ValueError, "重新预览", ws.action, apply)
         self.unchanged()
         target.write_bytes(original)
-        def make_site(folder, *_):
-            path = folder / "venv/Lib/site-packages"
-            path.mkdir(parents=True)
-            return path
-        with patch.object(ws, "make_env", side_effect=make_site), patch.object(ws, "probe"):
-            updated, other = ws.action(apply)["workspaces"]
+        updated, other = self.apply_removal(plan)
         self.assertEqual(other["current"], self.b["current"])
         self.assertEqual(updated["snapshots"][0]["revision"], self.a["current"])
         rev = updated["versions"][0]
@@ -314,25 +353,54 @@ class IndexTests(unittest.TestCase):
             self.assertFalse(self.review_removal(plugin="Cinema")["id"])
             ws.action(dict(self.request, action=action, component=key, locked=False))
 
-    def test_remove_only_dependencies_losing_their_last_owner(self):
+    def add_packages(self, packages):
         rev = self.a["versions"][0]
         site = self.folder / "venv/Lib/site-packages"
-        for name, child in (("standalone", "indirect"), ("indirect", ""), ("protected", "keepchild"),
-                            ("keepchild", ""), ("orphan", ""), ("exclusive", "unique"), ("unique", "")):
+        for name, child in packages:
             meta = site / (name + "-1.0.dist-info")
             meta.mkdir()
             deps = "Requires-Dist: " + child + "\n" if child else ""
             (meta / "METADATA").write_text(f"Name: {name}\nVersion: 1.0\n" + deps)
+            size = (meta / "METADATA").stat().st_size
+            (meta / "RECORD").write_bytes(f"{meta.name}/METADATA,,{size}\n{meta.name}/RECORD,,\n".encode())
             rev["packages"][name] = "1.0"
-        (self.folder / "ComfyUI/custom_nodes/Cinema/requirements.txt").write_text("exclusive\nindirect\nprotected\n")
-        rev["manifest"], rev["privateBytes"] = ws.manifest(self.folder)
+
+    def test_unrelated_removal_does_not_make_temporary_protection_permanent(self):
+        self.add_packages([("paint", "color"), ("color", ""), ("movie", "codec"), ("codec", "encoder"),
+                           ("encoder", ""), ("manual", ""), ("orphan", "")])
+        content = b'{"nodes":[{"id":1,"type":"SaveImage"}]}'
+        for file in self.scope["files"]:
+            (self.files / file).write_bytes(content)
+            self.scope["files"][file] = hashlib.sha256(content).hexdigest()
+        refs = {file: [] for file in self.scope["files"]}
+        rev = self.record_dependencies({"Brush": "paint\n", "Cinema": "movie\n"},
+                                       {"manual": "manual==1.0"}, ["codec", "color", "paint"])
+
+        # Cinema is the last owner of protected codec. Brush still needs paint and color.
+        plan = self.review_removal(plugin="Cinema", refs=refs)
+        self.assertEqual(plan["packages"], ["movie"])
+        updated, other = self.apply_removal(plan)
+        self.assertEqual(other, self.b)
+        self.assertEqual(updated["protected"], self.a["protected"])
+        self.request["expected"] = updated["current"]
+        for name in ["paint", "color"]:
+            ws.action(dict(self.request, action="protect", component="package:" + name, locked=False))
+        plan = self.review_removal(plugin="Brush", refs=refs)
+        self.assertEqual(plan["packages"], ["color", "paint"])
+        updated, other = self.apply_removal(plan)
+        self.assertEqual(other, self.b)
+        self.assertEqual(updated["protected"], ["package:codec"])
+        active = updated["versions"][0]
+        self.assertEqual(active["plan"]["extra"], ["codec", "manual", "orphan"])
+        self.assertEqual(active["requested"], rev["requested"])
+        self.assertEqual(set(active["packages"]), {"codec", "encoder", "manual", "orphan"})
+
+    def test_remove_only_dependencies_losing_their_last_owner(self):
+        self.add_packages([("standalone", "indirect"), ("indirect", ""), ("protected", "keepchild"),
+                           ("keepchild", ""), ("orphan", ""), ("exclusive", "unique"), ("unique", "")])
         # A manual root still counts if the user removed its protection flag.
-        rev["plan"]["extra"] = ["standalone"]
-        rev["requested"] = {"standalone": "standalone"}
-        self.a["protected"] = ["package:protected"]
-        with sqlite3.connect(self.store / "catalog.sqlite") as db:
-            db.execute("UPDATE catalog SET body=? WHERE id=1", (json.dumps(catalog.compact(self.data)),))
-        db.close()
+        self.record_dependencies({"Cinema": "exclusive\nindirect\nprotected\n"},
+                                 {"standalone": "standalone"}, ["protected"])
         plan = self.review_removal(plugin="Cinema")
         self.assertEqual(plan["packages"], ["exclusive", "unique"])
         self.assertTrue(any("orphan" in line for line in plan["retained"]))

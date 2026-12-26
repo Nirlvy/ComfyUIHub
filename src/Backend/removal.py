@@ -104,16 +104,21 @@ def review(store, data, request):
     plugins, retained = candidates(item, prev, group, folder, files, scope.get("references"), target, explicit)
     protected = {k[8:] for k in item["protected"] if k.startswith("package:")}
     manual = set(prev["plan"]["extra"]) | prev.get("requested", {}).keys()
-    local = dict(prev["plan"], plugins=sorted(set(prev["plan"]["plugins"]) - set(plugins)),
-                 extra=sorted(manual | (protected & prev["packages"].keys())))
+    excluded = set(plugins)
     # Solve against installed metadata, without downloading or selecting newer versions.
     # A slim copy may already contain unowned packages. Only detach packages that lose
     # their last known owner in this exact change. Verify layer bytes on apply.
     inv = ws.managed_inventory(folder)
     inv.measuring = False
-    old = ws.selected_packages(inv, ws.merge_plan(group["plan"], prev["plan"]))
+    previous_owners = {}
+    old = ws.selected_packages(inv, ws.merge_plan(group["plan"], prev["plan"]), previous_owners)
     orphaned = prev["packages"].keys() - old.keys()
-    local["extra"] = sorted(set(local["extra"]) | orphaned)
+    # Protection is reversible while an owner remains. Persist a protected package
+    # as a root only when this removal takes away all direct and indirect owners.
+    keep = {key for key in protected & prev["packages"].keys() & old.keys()
+            if set(previous_owners[key]) <= excluded}
+    local = dict(prev["plan"], plugins=sorted(set(prev["plan"]["plugins"]) - excluded),
+                 extra=sorted(manual | orphaned | keep))
     inv = ws.managed_inventory(folder)
     inv.measuring = False
     owners = {}

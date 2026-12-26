@@ -93,7 +93,7 @@ def create(store, folder, source, copy, group, previous, req):
     plugins = set(previous["plan"]["plugins"])
     require(exclude <= plugins and not exclude.intersection(group["plan"]["plugins"]),
             "不能省略共享模板或未知插件。")
-    ws.paths(store, group)
+    shared = ws.paths(store, group)
     require(ws.matches_revision(root, previous), "原工作区文件已变化，请核对本地修改。")
     types, aliases = set(), set()
     for name in exclude:
@@ -123,12 +123,19 @@ def create(store, folder, source, copy, group, previous, req):
     (folder / "ComfyUI/custom_nodes").mkdir(exist_ok=True)
     require(ws.fingerprint(snapshots.files_for(folder)) == signature,
             "副本内容与原文件不符，已取消。")
+    plan = dict(previous["plan"], plugins=sorted(plugins - exclude))
+    if exclude and previous["packages"]:
+        # The copy keeps all private packages. Retain otherwise unowned ones as
+        # extras so later installs can validate the copy without new manual requests.
+        inv = ws.Resolved(folder, group, shared, folder / "venv/Lib/site-packages")
+        needed = ws.selected_packages(inv, ws.merge_plan(group["plan"], plan))
+        plan["extra"] = sorted(set(plan["extra"]) | (previous["packages"].keys() - needed.keys()))
     check_scope(copy, folder, dict(scope, bindings=copy["bindings"], files={k: scope["files"][k] for k in chosen}))
     check_scope(source, root, scope)
     require(ws.matches_revision(root, previous), "复制期间原工作区已变化，请重新分析。")
     stamp, size = ws.manifest(folder)
     rev = dict(previous, id=folder.name, path=str(folder), privateBytes=size, manifest=stamp,
-               plan=dict(previous["plan"], plugins=sorted(plugins - exclude)),
+               plan=plan,
                sources={k: v for k, v in previous["sources"].items() if k not in exclude},
                created=time.strftime("%Y-%m-%d %H:%M:%S"), reason=f"精简副本 · {len(chosen)} 份工作流",
                omittedPlugins=sorted(exclude))
