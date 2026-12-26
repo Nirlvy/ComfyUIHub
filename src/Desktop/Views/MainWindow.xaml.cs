@@ -116,11 +116,7 @@ public partial class MainWindow : FluentWindow
         WorkspaceView.Dispatcher.InvokeAsync(() => { WorkspaceView.History.BringIntoView(); WorkspaceView.History.Focus(); });
     }
     internal void OpenWorkflows() => GoTo(WorkflowNav);
-    internal void OpenWorkflow(string path)
-    {
-        GoTo(WorkflowNav);
-        Flows.Read(WorkspaceView, path, explicitOpen: true);
-    }
+    internal void OpenWorkflow(string path) => GoTo(WorkflowNav, path);
     private void ShowWorkflows(object sender, RoutedEventArgs e) => OpenWorkflows();
 
     internal Plugin[]? PluginsFor(WorkspaceItem workspace) =>
@@ -265,6 +261,7 @@ public partial class MainWindow : FluentWindow
             report = result;
             last = result.Root;
             SyncWorkspace();
+            if (Home.IsVisible) Home.ReloadRecent();
             ResetPlan(result);
             if (Catalog.Visibility == Visibility.Visible) BuildColumns();
             Status.Visibility = Visibility.Collapsed;
@@ -358,7 +355,7 @@ public partial class MainWindow : FluentWindow
         if (!changingPage) GoTo((RadioButton)sender);
     }
 
-    internal void GoTo(RadioButton page)
+    internal void GoTo(RadioButton page, string? workflowPath = null)
     {
         if (changingPage || WorkspaceView == null) return;
         changingPage = true;
@@ -404,7 +401,7 @@ public partial class MainWindow : FluentWindow
         Backups.Visibility = ShowIf(page == SnapshotNav);
         Planner.Visibility = ShowIf(page == PlanNav);
         Flows.Visibility = ShowIf(page == WorkflowNav);
-        if (page == WorkflowNav) Flows.Read(WorkspaceView);
+        if (page == WorkflowNav) Flows.Read(WorkspaceView, workflowPath, explicitOpen: workflowPath != null);
         WorkspaceView.Visibility = ShowIf(body);
         if (body) WorkspaceView.SetMode(page == InstallNav, page == QueueNav, page == VersionNav, page == SettingsNav);
         CheckFlow.Visibility = ShowIf(page == IssueNav);

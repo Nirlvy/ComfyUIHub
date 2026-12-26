@@ -126,6 +126,11 @@ internal sealed class WorkspaceFiles(string parent, WorkspaceItem workspace, boo
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
+    // Keep tool detection and the isolated child's search path in sync.
+    internal static string[] ToolFolders(string revision) =>
+        [Path.Combine(revision, "venv", "Scripts"), Environment.SystemDirectory,
+         Environment.GetFolderPath(Environment.SpecialFolder.Windows)];
+
     internal ProcessStartInfo Launch(RuntimeGroup group, int port, bool openBrowser,
         LaunchProfile? profile = null, ModelDirectory[]? additional = null)
     {
@@ -146,7 +151,7 @@ internal sealed class WorkspaceFiles(string parent, WorkspaceItem workspace, boo
         foreach (string arg in selected.Arguments(LaunchProfile.IsCpu(group))) info.ArgumentList.Add(arg);
         foreach (var key in new[] { "PYTHONPATH", "PYTHONHOME", "PIP_TARGET", "PIP_PREFIX" })
             info.Environment.Remove(key);
-        info.Environment["PATH"] = Path.GetDirectoryName(py) + ";" + Environment.SystemDirectory + ";" + Environment.GetEnvironmentVariable("WINDIR");
+        info.Environment["PATH"] = string.Join(';', ToolFolders(root));
         info.Environment["HF_HOME"] = Path.Combine(root, "cache", "hf");
         info.Environment["TORCH_HOME"] = Path.Combine(root, "cache", "torch");
         return info;

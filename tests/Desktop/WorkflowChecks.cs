@@ -10,7 +10,8 @@ public partial class MainWindow
     {
         var source = new SourcePin("city96/ComfyUI-GGUF", "", "", "", "插件");
         var revision = new Revision("v", "g", "", new([], [], true), [], "", 0, "",
-            new() { ["本机量化"] = source, ["ComfyUI-QwenVL"] = source with { Repo = "other/ComfyUI-QwenVL" } }, null);
+            new() { ["ComfyUI"] = WorkflowEffectiveChecks.Core041,
+                ["本机量化"] = source, ["ComfyUI-QwenVL"] = source with { Repo = "other/ComfyUI-QwenVL" } }, null);
         var item = new WorkspaceItem("w", "测试", "v", [revision], null, null, null, null);
         var live = NodeRegistry.Parse("""
             {

@@ -1,12 +1,15 @@
 namespace Hub;
 
-internal enum WorkflowArea { Output, Option, Node, Canvas, Unknown, Skipped }
+internal enum WorkflowArea { Core, Output, Option, Node, Canvas, Unknown, Provenance, Skipped }
 
 internal sealed record WorkflowFinding(WorkflowArea Area, string Title, string Reason, string Evidence,
-    string? Search = null, string? Component = null, string[]? Types = null, TrialOption? Requirement = null)
+    string? Search = null, string? Component = null, string[]? Types = null, TrialOption? Requirement = null,
+    CoreSupport? Support = null, string? OptionOrigin = null)
 {
     public string Category => Area switch
     {
+        WorkflowArea.Core => Support == CoreSupport.Missing ? "本体缺项" : "本体待核对",
+        WorkflowArea.Provenance => "版本来源",
         WorkflowArea.Output => "输出路径",
         WorkflowArea.Option => "节点选项",
         WorkflowArea.Node => "其他节点",
@@ -21,7 +24,8 @@ internal sealed record WorkflowFinding(WorkflowArea Area, string Title, string R
 }
 
 internal sealed record WorkflowReport(int Total, int Subgraphs, int Skipped, int MatchedTypes, int Available,
-    int CheckedOptions, bool HasOutput, int CanvasControls, WorkflowFinding[] Findings, WorkflowFinding[] Inactive, string[] Details)
+    int CheckedOptions, bool HasOutput, int CanvasControls, WorkflowFinding[] Findings, WorkflowFinding[] Inactive, string[] Details,
+    int CoreChecks = 0, string? EncoderUse = null)
 {
     internal string Summary
     {
@@ -30,10 +34,12 @@ internal sealed record WorkflowReport(int Total, int Subgraphs, int Skipped, int
             if (Total == 0) return "工作流里还没有节点";
             int Count(params WorkflowArea[] areas) => Findings.Count(x => areas.Contains(x.Area));
             var parts = new List<string>();
+            if (Count(WorkflowArea.Core) is > 0 and var core) parts.Add($"{core} 项本体能力");
             if (Count(WorkflowArea.Output, WorkflowArea.Node) is > 0 and var nodes) parts.Add($"{nodes} 组节点");
             if (Count(WorkflowArea.Option) is > 0 and var options) parts.Add($"{options} 个选项");
             if (Count(WorkflowArea.Canvas) is > 0 and var controls) parts.Add($"{controls} 组画布控件");
             if (Count(WorkflowArea.Unknown) is > 0 and var other) parts.Add($"{other} 项待确认");
+            if (Count(WorkflowArea.Provenance) is > 0 and var versions) parts.Add($"{versions} 个插件的版本来源");
             return parts.Count == 0 ? Available > 0 ? "已检查的节点和选项未发现缺项" : "清单未发现明确缺项" :
                 "请核对   " + string.Join("  ·  ", parts);
         }
@@ -61,6 +67,7 @@ internal static class WorkflowCheck
         Plugin[]? inventory = null, IReadOnlySet<string>? conflicts = null)
     {
         var sources = new WorkflowProviders(workspace, inventory);
+        var pin = workspace.Active.Sources.GetValueOrDefault("ComfyUI");
         var path = graph.Trace(live);
         var findings = new List<WorkflowFinding>();
         if (graph.LegacyGroups > 0)
@@ -74,7 +81,24 @@ internal static class WorkflowCheck
         var offline = new HashSet<string>();
         var choices = new List<(WorkflowNode Node, WorkflowOption Option, bool Unsupported)>();
         var conflicting = conflicts ?? ConflictingTypes(graph.Nodes);
-        int checkedOptions = 0, canvasControls = 0;
+        int checkedOptions = 0, canvasControls = 0, coreChecks = 0;
+        string? encoderUse = null;
+        var coreFindings = new Dictionary<WorkflowCoreReview, List<string>>();
+        var provenance = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        bool ReviewCore(WorkflowNode n, WorkflowOption? option)
+        {
+            if (WorkflowCoreReview.Inspect(pin, n, option, live) is not { } review) return false;
+            coreChecks++;
+            string at = n.Location + Origin(option);
+            if (review.State == CoreSupport.Available)
+                details.Add($"{at}  {review.Title}  ·  {review.Reason}");
+            else
+            {
+                if (!coreFindings.TryGetValue(review, out var locations)) coreFindings[review] = locations = [];
+                locations.Add(at);
+            }
+            return true;
+        }
         foreach (var node in graph.Nodes)
         {
             if (node.Type is "Note" or "MarkdownNote" or "Reroute" or "PrimitiveNode") continue;
@@ -96,9 +120,23 @@ internal static class WorkflowCheck
                     $"{node.Location}  {provider ?? "未知"}"));
                 continue;
             }
+            // Pixaroma's MP4 writer resolves FFmpeg at save time, outside its package declarations.
+            // Offer only a hint for the reviewed provider, never an install request from workflow text.
+            if (node.Type == "PixaromaSaveVideo" && provider == "ComfyUI-Pixaroma" &&
+                (node.Package != null || node.Repository != null || component != null) &&
+                (match.Issue == null || match.Advisory) &&
+                (live == null || schema?.Module?.Split('.') is ["custom_nodes", var name, ..] &&
+                    name.Equals(component ?? provider, StringComparison.OrdinalIgnoreCase)))
+                encoderUse ??= node.Location;
             // A graph can contain nodes saved by many core releases. Still check every node and selector.
             if (match.VersionOnly && component == "ComfyUI" && provider == Core)
                 details.Add($"{node.Location}  {node.Type}  ·  {match.Issue}");
+            else if (match.Advisory && component != null)
+            {
+                if (!provenance.TryGetValue(component, out var records)) provenance[component] = records = [];
+                string actual = schema == null ? "" : $"  ·  本次注册 {schema.Module ?? "模块未知"}";
+                records.Add($"{node.Location}  {node.Type}  ·  {match.Issue}{actual}");
+            }
             else if (match.Issue != null)
             {
                 string actual = schema == null ? "" : $"  ·  本次注册 {schema.Module ?? "模块未知"}";
@@ -116,6 +154,7 @@ internal static class WorkflowCheck
                 }
                 continue;
             }
+            bool reviewed = match.IsCore && ReviewCore(node, null);
             if (schema != null)
             {
                 matched.Add(node.Type);
@@ -124,38 +163,52 @@ internal static class WorkflowCheck
                     string actual = module["custom_nodes.".Length..].Split('.')[0];
                     if (!provided.TryGetValue(actual, out var types)) provided[actual] = types = [];
                     types.Add(node.Type);
-                    if ((match.Issue == null || match.VersionOnly) && provider != null && !actual.Equals(component ?? provider, StringComparison.OrdinalIgnoreCase) &&
+                    if ((match.Issue == null || match.Advisory) && provider != null && !actual.Equals(component ?? provider, StringComparison.OrdinalIgnoreCase) &&
                         !actual.Equals(node.Repository?.Split('/').Last(), StringComparison.OrdinalIgnoreCase))
                         findings.Add(new(WorkflowArea.Unknown, node.Type, $"工作流标注 {provider}，实际由 {actual} 提供。",
                             node.Location + "  请核对同名节点。", Component: sources.Unique(actual)));
                 }
-                else if (schema.Module != null && provider != null && provider != Core && match.Issue == null)
+                else if (schema.Module != null && provider != null && provider != Core && (match.Issue == null || match.Advisory))
                     findings.Add(new(WorkflowArea.Unknown, node.Type, $"工作流标注 {provider}，本次模块 {schema.Module}。", node.Location));
             }
+            else if (live != null && reviewed) continue;
             else if (live != null || (provider != Core && component == null)) pending.Add(use);
             else offline.Add(component ?? "ComfyUI");
 
             foreach (var option in node.Options)
             {
                 var offered = schema?.Options.GetValueOrDefault(option.Field);
+                if (match.IsCore && ReviewCore(node, option))
+                {
+                    if (offered != null) checkedOptions++;
+                    continue;
+                }
                 if (option.Value != null && offered != null)
                 {
                     checkedOptions++;
                     if (offered.Contains(option.Value))
                     {
-                        details.Add($"{node.Location}  {node.Type}.{option.Field} = {option.Value}   ·   服务已列出");
+                        details.Add($"{node.Location}  {node.Type}.{option.Field} = {option.Value}{Origin(option)}   ·   服务已列出");
                         continue;
                     }
                 }
                 if (live != null && schema == null) continue;
                 if (live == null && option.Value != null && Candidate(option) == null)
                 {
-                    details.Add($"{node.Location}  {node.Type}.{option.Field} = {option.Value}   ·   待启动核对");
+                    details.Add($"{node.Location}  {node.Type}.{option.Field} = {option.Value}{Origin(option)}   ·   待启动核对");
                     continue;
                 }
                 choices.Add((node, option, offered != null && option.Value != null));
             }
         }
+
+        foreach (var (name, evidence) in provenance)
+            findings.Add(new(WorkflowArea.Provenance, name,
+                $"{evidence.Count} 处引用，文件标注与已安装版本或来源尚未核对。",
+                string.Join("\n", evidence.Take(40)) + (evidence.Count > 40 ? "\n仅显示前 40 处。" : ""), Component: name));
+        foreach (var (issue, locations) in coreFindings)
+            findings.Add(new(WorkflowArea.Core, issue.Title, issue.Reason, string.Join("、", locations.Take(4)),
+                Component: "ComfyUI", Support: issue.State));
 
         // A provider can publish both front-end controls and backend nodes. Preserve both
         // kinds of evidence until WorkflowChoice.Merge combines them in one install row.
@@ -204,11 +257,13 @@ internal static class WorkflowCheck
             string reason = option.Value == null ? "动态输入或控件位置不明确，请在画布中核对。" :
                 unsupported ? "当前服务没有这个选项。" :
                 live == null ? "启动这个工作区后可核对该选项。" : "服务未给出可核对的选项列表。";
-            if (candidate != null) reason += $" 候选来源为 {candidate}。";
-            string locations = string.Join("、", group.Take(4).Select(x => x.Node.Location));
-            string evidence = $"{locations}  {node.Type}.{option.Field}" + (group.Any(x => x.Option.External) ? "  ·  子图外层传入" : "");
+            if (component != null) reason += $" 已登记 {component}，请核对版本和加载情况。";
+            else if (candidate != null) reason += $" 候选来源为 {candidate}。";
+            string locations = string.Join("、", group.Take(4).Select(x => x.Node.Location + Origin(x.Option)));
+            string evidence = $"{locations}  {node.Type}.{option.Field}";
             findings.Add(new(WorkflowArea.Option, option.Value ?? option.Field, reason, evidence, candidate, component,
-                Requirement: option.Value != null ? new(node.Type, option.Field, option.Value) : null));
+                Requirement: option.Value != null ? new(node.Type, option.Field, option.Value) : null,
+                OptionOrigin: Origin(option)));
         }
         if (offline.Count > 0) details.Insert(0, "已登记，节点待启动核对    " + string.Join("、", offline.Order().Take(24)));
         foreach (var (plugin, types) in provided)
@@ -217,8 +272,11 @@ internal static class WorkflowCheck
         if (others.Length > 0) details.Add("服务已注册    " + string.Join("、", others.Take(60)));
         return new(graph.Total, graph.Subgraphs, graph.Nodes.Count(n => n.Skipped), matched.Count, live?.Count ?? 0,
             checkedOptions, path.Count > 0, canvasControls, findings.OrderBy(f => f.Area).ThenBy(f => f.Title).ToArray(),
-            inactive.ToArray(), details.ToArray());
+            inactive.ToArray(), details.ToArray(), coreChecks, encoderUse);
     }
+
+    internal static string Origin(WorkflowOption? option) =>
+        (option?.External == true ? "  ·  子图外层传入" : "") + (option?.Linked == true ? "  ·  上游常量" : "");
 
     private static string Evidence(WorkflowNode[] nodes)
     {
@@ -240,6 +298,7 @@ internal static class WorkflowCheck
 
     internal static string? InferredProvider(string type)
     {
+        if (WorkflowCoreCompatibility.IsKnownNode(type)) return Core;
         if (WorkflowProviders.CanvasProvider(type) is { } frontend) return frontend;
         // These are static search hints for exporters omitting cnr_id and aux_id.
         // Never infer a download URL from a node type or a document.
@@ -273,13 +332,12 @@ internal static class WorkflowCheck
             "LTXVAddGuide" or "LTXVConditioning" or "LTXVCropGuides" or "LTXVImgToVideoInplace" or
             "LTXVPreprocess" or "LTXVSeparateAVLatent" or "LTXVAudioVAEEncode" or "LTXVEmptyLatentAudio" or
             "FeatherMask" or "GrowMask" or "ImageToMask" or "InvertMask" or "MaskComposite" or
-            "SolidMask" or "ThresholdMask" or "ComfyMathExpression" or "PrimitiveBoolean" or
-            "PrimitiveFloat" or "PrimitiveInt" or "PrimitiveStringMultiline" or "SAM3_Detect" or
+            "SolidMask" or "ThresholdMask" or "SAM3_Detect" or
             "TorchCompileModel" or "SaveImage" or "PreviewImage" or "EmptyLatentImage" or "KSampler" or "KSamplerAdvanced" or
             "KSamplerSelect" or "BasicScheduler" or "CLIPTextEncode" or "VAEDecode" or "CheckpointLoaderSimple" or
             "SaveAudioMP3" or "SaveAudioOpus" or "PreviewAudio" or "SaveWEBM" or "EmptyImage" or "ImageInvert" or
-            "SaveAudio" or "SaveVideo" or "SaveAnimatedPNG" or "SaveAnimatedWEBP" or
-            "LoraLoaderModelOnly" or "ResolutionSelector" or "SeedNode" or "ModelAttentionBackend" or "ModelSamplingAuraFlow" => Core,
+            "SaveAudio" or "SaveAnimatedPNG" or "SaveAnimatedWEBP" or
+            "LoraLoaderModelOnly" or "ModelSamplingAuraFlow" => Core,
             _ => null
         };
     }

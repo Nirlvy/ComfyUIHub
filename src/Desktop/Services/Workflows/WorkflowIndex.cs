@@ -108,16 +108,19 @@ internal sealed record WorkflowIndex(string Workspace, string Combination, Index
 }
 
 internal sealed record WorkflowAdvice(string[] References, string[] Missing, string[] Uncertain,
-    string[] Candidates, string[] Retained, string[] Evidence)
+    string[] Candidates, string[] Retained, string[] Evidence, int CoreGaps = 0)
 {
-    internal string Summary => $"缺少依赖 {Missing.Length} 项    待核对 {Uncertain.Length} 项    已关联插件 {References.Length} 个";
+    internal string Summary => (CoreGaps == 0 ? "" : $"本体缺项 {CoreGaps} 项    ") +
+        $"缺少依赖 {Missing.Length - CoreGaps} 项    待核对 {Uncertain.Length} 项    已关联插件 {References.Length} 个";
 
     internal static WorkflowAdvice Analyze(WorkspaceItem item, IndexedFlow[] files, Analysis inventory,
         bool complete, CancellationToken token, NodeRegistry? live = null)
     {
         var sources = new WorkflowProviders(item, inventory.Plugins);
+        var corePin = item.Active.Sources.GetValueOrDefault("ComfyUI");
         var origins = WorkflowIndex.ByDigest(item);
         HashSet<string> references = [], missing = [], pending = [], retain = [];
+        HashSet<string> coreGaps = [];
         var missingPlugins = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var conflicts = WorkflowCheck.ConflictingTypes(files.Where(f => f.Graph != null).SelectMany(f => f.Graph!.Nodes));
         List<string> lines = [];
@@ -136,6 +139,15 @@ internal sealed record WorkflowAdvice(string[] References, string[] Missing, str
                 if (lines.Count < 250) lines.Add($"{file.File}  ·  按补装记录保留  →  {name}");
             }
             var path = graph.Trace(null);
+            void NoteCore(WorkflowNode node, WorkflowOption? option)
+            {
+                var review = WorkflowCoreReview.Inspect(corePin, node, option, live);
+                if (review == null) return;
+                string text = $"{file.File} · ComfyUI · {review.Title} · {review.Reason}";
+                if (review.State == CoreSupport.Missing) coreGaps.Add(text);
+                if (review.State == CoreSupport.Unknown) pending.Add(text);
+                if (lines.Count < 250) lines.Add($"{text}  {node.Location}{WorkflowCheck.Origin(option)}");
+            }
             if (graph.LegacyGroups > 0) pending.Add($"{file.File} · 旧版分组的参数覆盖需人工核对");
             if (path.Count == 0) pending.Add($"{file.File} · 未识别输出");
             foreach (var group in graph.Nodes.GroupBy(n => (n.Type, n.Package, n.Repository, n.Version, n.Skipped)))
@@ -147,9 +159,15 @@ internal sealed record WorkflowAdvice(string[] References, string[] Missing, str
                 foreach (var c in match.Candidates)
                     if (c != "ComfyUI") references.Add(c);
                 string who = string.Join("、", match.Candidates);
-                if (match.VersionOnly)
-                    pending.Add($"{file.File} · {who} 保存版本与当前版本不同，详见节点来源");
-                else if (match.Issue != null) pending.Add($"{loc} · {match.Issue} {who}");
+                if (match.IsCore && !n.Skipped && !conflicts.Contains(n.Type))
+                {
+                    NoteCore(n, null);
+                    foreach (var instance in group)
+                        foreach (var opt in instance.Options) NoteCore(instance, opt);
+                }
+                if (match.Advisory && !match.IsCore)
+                    pending.Add($"{file.File} · {who} 的版本或来源待核对，详见节点来源");
+                else if (match.Issue != null && !match.IsCore) pending.Add($"{loc} · {match.Issue} {who}");
                 if (conflicts.Contains(n.Type)) pending.Add($"{loc} · 同名节点声明了不同来源");
                 if (match.Canvas) pending.Add($"{file.File} · {match.Hint} 前端控件需浏览器核对");
                 if (match.Candidates.Length == 0)
@@ -163,7 +181,7 @@ internal sealed record WorkflowAdvice(string[] References, string[] Missing, str
                     who = match.Hint ?? "未知";
                 }
                 var module = live?.Find(n.Type)?.Module;
-                if (live != null && live.Find(n.Type) == null && !match.Canvas && !n.Skipped)
+                if (live != null && live.Find(n.Type) == null && !match.Canvas && !n.Skipped && !match.IsCore)
                     pending.Add($"{loc} · 本次服务未注册");
                 if (module != null && module.StartsWith("custom_nodes.", StringComparison.Ordinal))
                 {
@@ -178,11 +196,18 @@ internal sealed record WorkflowAdvice(string[] References, string[] Missing, str
             }
             foreach (var n in graph.Nodes)
                 foreach (var opt in n.Options)
-                    if (opt.Value == null) pending.Add($"{file.File}  {n.Location} · 动态选项 {opt.Field}");
+                    if (opt.Value == null)
+                    {
+                        if (!n.Skipped) pending.Add($"{file.File}  {n.Location} · 动态选项 {opt.Field}");
+                    }
                     else if (WorkflowCheck.Candidate(opt) is { } candidate)
                     {
                         if (sources.Unique(candidate) is { } name) references.Add(name);
-                        else if (!n.Skipped) pending.Add($"{file.File}  {n.Location} · {opt.Value} 候选 {candidate}，需服务确认");
+                        var offered = live?.Find(n.Type)?.Options.GetValueOrDefault(opt.Field);
+                        if (!n.Skipped && offered != null && !offered.Contains(opt.Value))
+                            pending.Add($"{file.File}  {n.Location} · 当前服务缺少 {opt.Value}，请核对 {candidate}");
+                        else if (!n.Skipped && offered == null && sources.Unique(candidate) == null)
+                            pending.Add($"{file.File}  {n.Location} · {opt.Value} 候选 {candidate}，需服务确认");
                     }
         }
         foreach (var (plugin, uses) in missingPlugins)
@@ -209,11 +234,11 @@ internal sealed record WorkflowAdvice(string[] References, string[] Missing, str
                 string.IsNullOrEmpty(pin.Repo) ? "本地或来源未知" :
                 !string.IsNullOrEmpty(plugin.KeepReason) ? plugin.KeepReason :
                 plugin.NodeTypes is not { Length: > 0 } ? "无静态节点证据" :
-                pending.Count > 0 || missing.Count > 0 ? "分析有待确认项" : null;
+                pending.Count > 0 || missing.Count > 0 || coreGaps.Count > 0 ? "分析有待确认项" : null;
             if (why != null) retain.Add($"{name} · {why}");
             else candidates.Add(name);
         }
-        return new(references.Order().ToArray(), missing.Order().ToArray(), pending.Order().ToArray(),
-            candidates.Order().ToArray(), retain.Order().ToArray(), lines.ToArray());
+        return new(references.Order().ToArray(), [.. coreGaps.Order(), .. missing.Order()], pending.Order().ToArray(),
+            candidates.Order().ToArray(), retain.Order().ToArray(), lines.ToArray(), coreGaps.Count);
     }
 }

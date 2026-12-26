@@ -104,7 +104,8 @@ public partial class WorkflowPanel
                 box.Click += async (_, _) => await RefreshComparison();
                 FileSelection.Children.Add(box);
             }
-            AdviceText.Text = Section("待补齐 · 勾选文件后可合并预览", all.Missing) +
+            AdviceText.Text = Section("本体版本与注册", all.Missing.Take(all.CoreGaps).ToArray()) +
+                Section("待补齐 · 勾选文件后可合并预览", all.Missing.Skip(all.CoreGaps).ToArray()) +
                 Section("需人工核对", all.Uncertain) +
                 Section("保留", all.Retained) + (all.Candidates.Length == 0 ? "没有可建议停用的插件。" :
                 "全部工作流未见引用，建议先在副本停用  ·  " + string.Join("、", all.Candidates));
@@ -144,6 +145,7 @@ public partial class WorkflowPanel
         included = [];
         var files = index.Files.Where(f => chosen.Contains(f.File)).ToArray();
         BatchRuntime.Text = "";
+        BatchCore.Content = BatchEncoder.Content = null;
         OmitPlugins.Children.Clear();
         CopySummary.Text = "选择要带入副本的工作流。";
         CopyStatus.Text = index.Complete ? "" : "目录为空、扫描不完整或含坏文件。请处理后重新分析。";
@@ -160,10 +162,12 @@ public partial class WorkflowPanel
         {
             var rows = await Task.Run(() => spaces.Select(row => (row.Space, Advice: WorkflowAdvice.Analyze(
                 row.Space, files, row.Inventory, complete, token))).ToArray(), token);
-            var batch = await Task.Run(() => AnalyzeBatch(spaces[0].Space, spaces[0].Inventory.Plugins, files, token), token);
+            var live = Owner.Run.NodesFor(spaces[0].Space) == currentEndpoint ? registry : null;
+            var batch = await Task.Run(() => AnalyzeBatch(spaces[0].Space, spaces[0].Inventory.Plugins, files, live, token), token);
             token.ThrowIfCancellationRequested();
             ShowRanking(rows, files.Length, complete);
-            BatchRuntime.Text = DescribeRuntime(files.Select(f => f.Graph!));
+            BatchRuntime.Text = DescribeRuntime(files.Select(f => f.Graph!)) +
+                CoreSummary(batch.Sum(b => b.CoreChecks), batch.SelectMany(b => b.Findings), live != null);
             included = chosen.Order().ToArray();
             SetBatch(batch);
         }
@@ -178,7 +182,8 @@ public partial class WorkflowPanel
     private void ShowRanking((WorkspaceItem Space, WorkflowAdvice Advice)[] rows, int count, bool complete)
     {
         Ranking.Text = "静态匹配顺序  ·  仅比较所选文件，不切换工作区\n" +
-            string.Join("\n", rows.OrderBy(row => row.Advice.Missing.Length + row.Advice.Uncertain.Length)
+            string.Join("\n", rows.OrderBy(row => row.Advice.CoreGaps > 0)
+                .ThenBy(row => row.Advice.Missing.Length + row.Advice.Uncertain.Length)
                 .ThenBy(row => row.Space.Active.Sources.Count)
                 .Select(row => $"{row.Space.Name}  ·  {row.Advice.Summary}" +
                     (row.Advice.Missing.Concat(row.Advice.Uncertain).FirstOrDefault() is { } issue ? $"  ·  {issue}" : "")));

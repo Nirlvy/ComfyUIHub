@@ -73,9 +73,12 @@ internal sealed class WorkflowProviders
 
     internal bool Ambiguous(string? alias) => aliases.GetValueOrDefault(alias ?? "") is { Count: > 1 };
 
-    internal sealed record Match(string? Hint, string[] Candidates, string? Issue, bool Canvas, bool VersionOnly)
+    internal sealed record Match(string? Hint, string[] Candidates, string? Issue, bool Canvas, bool VersionOnly,
+        bool LocalUnbound)
     {
         internal string? Name => Candidates.Length == 1 ? Candidates[0] : null;
+        internal bool Advisory => VersionOnly || LocalUnbound;
+        internal bool IsCore => Hint == "comfy-core" && Name == "ComfyUI" && (Issue == null || VersionOnly);
     }
 
     internal static string? CanvasProvider(string type) => type switch
@@ -122,6 +125,14 @@ internal sealed class WorkflowProviders
                 issue ??= $"文件标注版本 {v}，当前 {pin?.Label ?? "未知"}，待核对";
             }
         }
-        return new(hint, names.Order().ToArray(), issue, canvas, versionOnly);
+        // A local copy registered under the exact reviewed ID still needs a provenance
+        // check. Do not downgrade competing providers, conflicting URLs or a different binding.
+        bool local = issue != null && names.Count == 1 && hint != null && names.Single() == hint &&
+            node.Package != null && node.Repository != null &&
+            node.Repository.Equals(DefaultRepo(hint), StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(WorkflowCheck.InferredProvider(node.Type), hint, StringComparison.OrdinalIgnoreCase) &&
+            space.Active.Sources.GetValueOrDefault(hint) is { Kind: "手动导入", Repo: "" } &&
+            string.IsNullOrEmpty(space.Bindings?.GetValueOrDefault(hint));
+        return new(hint, names.Order().ToArray(), issue, canvas, versionOnly, local);
     }
 }

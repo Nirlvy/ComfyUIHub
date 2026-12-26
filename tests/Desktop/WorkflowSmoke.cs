@@ -53,7 +53,7 @@ public partial class MainWindow
             var scheduler = r.Findings.Single(x => x.Area == WorkflowArea.Option);
             Require(scheduler.Search == "RES4LYF" && scheduler.Evidence.Contains("#105 › #9") &&
                 scheduler.Reason.Contains("当前服务没有") == live, "Wrong effective scheduler " + scheduler);
-            if (live) Require(r.Available > 600 && r.MatchedTypes == 16 && r.CheckedOptions == 4, $"Live counts {r}");
+            if (live) Require(r.Available > 600 && r.MatchedTypes == 16 && r.CheckedOptions == 5, $"Live counts {r}");
             else Require(r.Available == 0 && r.CheckedOptions == 0, "Cross-workspace registry leak");
         }
         void ClickCandidate(string name)
@@ -184,20 +184,28 @@ public partial class MainWindow
                 var graph = WorkflowGraph.Parse(bytes);
                 var report = WorkflowCheck.Analyze(graph, original, null);
                 var batch = WorkflowChoice.Merge(report.Findings.Select(f => new WorkflowChoice(f)));
-                Require(batch.Length == report.Findings.Length && batch.Single(b => b.Canvas).Nodes.Length == 0 &&
+                bool image = batch.Length == 1;
+                var core = report.Findings.Where(f => f.Area == WorkflowArea.Core).ToArray();
+                Require((image ? core is [{ Support: CoreSupport.Missing, Title: "CLIPLoader.type = moss_image", Search: null }] :
+                        core.Length == 0) && batch.Length + core.Length == report.Findings.Length &&
+                    batch.Single(b => b.Canvas).Nodes.Length == 0 &&
                     batch.Select(b => b.Component).Append("ComfyUI").ToHashSet().SetEquals(item.Active.Sources.Keys),
                     "Desktop offered different providers: " + string.Join(", ", report.Findings.Select(x => x.Title)));
                 var target = WorkflowPanel.TargetFor(graph, trial.File, trial.Digest);
                 Require(target.Nodes.Length == trial.Matched && target.Options.Length == trial.Options + trial.Missing.Length &&
                     !target.Nodes.Any(WorkflowProviders.CanvasExtension) &&
+                    target.Options.Contains(new TrialOption("CLIPLoader", "type", image ? "moss_image" : "minimax")) &&
                     target.Options.Contains(new TrialOption("ModelAttentionBackend", "attention", "comfy kitchen attention")) &&
                     (batch.Length == 1 || target.Options.Contains(new TrialOption("BasicScheduler", "scheduler", "beta57"))),
                     "Different target or subgraph options in desktop");
                 var installed = WorkflowCheck.Analyze(graph, item, null);
-                Require(installed.CanvasControls == (batch.Length == 1 ? 4 : 2) &&
-                    trial.Matched == (batch.Length == 1 ? 13 : 23) && trial.Extensions == 1 && trial.Pending == 0 &&
-                    trial.Options == (batch.Length == 1 ? 3 : 4) - (gpu ? 0 : 1) &&
-                    (gpu ? trial.Missing.Length == 0 : trial.Missing is ["ModelAttentionBackend.attention = comfy kitchen attention"]),
+                var missing = new List<string>();
+                if (image) missing.Add("CLIPLoader.type = moss_image");
+                if (!gpu) missing.Add("ModelAttentionBackend.attention = comfy kitchen attention");
+                Require(installed.CanvasControls == (image ? 4 : 2) &&
+                    trial.Matched == (image ? 13 : 23) && trial.Extensions == 1 && trial.Pending == core.Length &&
+                    trial.Options == (image ? 4 : 5) - missing.Count &&
+                    trial.Missing.Order().SequenceEqual(missing.Order()),
                     $"Unexpected desktop and trial match ({folder}, {batch.Length})");
             }
         }
@@ -242,7 +250,7 @@ public partial class MainWindow
                 Require(expected.Remove(Flows.TestFileName), "Wrong workflow selected");
                 Flows.Details.IsExpanded = true;
                 await capture(Flows.TestFileName.Contains("中文版") ? "workflow-installed-cn" : "workflow-installed");
-                Require(report is { Total: 34, MatchedTypes: 23, CheckedOptions: 4, CanvasControls: 2,
+                Require(report is { Total: 34, MatchedTypes: 23, CheckedOptions: 5, CanvasControls: 2,
                     Skipped: 5, Findings.Length: 0 } && report.Details.Any(d => d.Contains("scheduler = beta57")),
                     "Unexpected result " + report.Summary + " " + string.Join("; ", report.Findings.Select(x => x.Reason)));
             }

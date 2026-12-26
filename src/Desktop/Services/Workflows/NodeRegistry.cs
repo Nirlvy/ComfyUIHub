@@ -27,6 +27,8 @@ internal sealed record Selector(string Field, int Widget)
 {
     internal static Selector[] For(string type) => type switch
     {
+        "CLIPLoader" => [new("type", 1)],
+        "DualCLIPLoader" => [new("type", 2)],
         "BasicScheduler" => [new("scheduler", 0)],
         "KSamplerSelect" => [new("sampler_name", 0)],
         "KSampler" => [new("sampler_name", 4), new("scheduler", 5)],

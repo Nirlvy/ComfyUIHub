@@ -43,10 +43,10 @@ public partial class HomePage
         recentRevision = item.Current;
         var viewed = window.WorkspaceView.Recents.ViewedIn(item.Id);
         reading = new CancellationTokenSource();
-        Reading = ReadRecent(item, viewed, reading);
+        Reading = ReadRecent(item, viewed, window.PluginsFor(item), reading);
     }
 
-    private async Task ReadRecent(WorkspaceItem item, ResumeHistory.View? viewed, CancellationTokenSource source)
+    private async Task ReadRecent(WorkspaceItem item, ResumeHistory.View? viewed, Plugin[]? inventory, CancellationTokenSource source)
     {
         var token = source.Token;
         try
@@ -75,7 +75,7 @@ public partial class HomePage
                     try
                     {
                         var graph = WorkflowGraph.Parse(WorkflowFile.Read(file.FullName), token);
-                        var report = WorkflowCheck.Analyze(graph, item, null);
+                        var report = WorkflowCheck.Analyze(graph, item, null, inventory);
                         var count = report.Findings.Length;
                         string status = count > 0 ? $"{count} 项待核对" : $"{report.Total} 个节点";
                         result.Add(new(file.FullName, label, $"{report.Total} 个节点、{report.Subgraphs} 个子图", status, count > 0, activity));
@@ -92,7 +92,10 @@ public partial class HomePage
             string heading = hasViewed ? "接着上次做" : total == 0 ? "工作流" : "最近修改";
             WorkflowCount.Text = $"{heading}   ·   {item.Name}";
             ManageRecent.Content = $"全部工作流 ({total})";
-            Recent.ItemsSource = files;
+            // Activation and inventory can finish between focus and the button click.
+            // Keep the existing controls when the same rows are still on screen.
+            if (Recent.ItemsSource is not IEnumerable<RecentFile> visible || !visible.SequenceEqual(files))
+                Recent.ItemsSource = files;
             ShowRecentGuide(item);
             RecentHint.Visibility = files.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             RecentHint.Text = "当前工作区还没有工作流。点「全部工作流」导入 JSON，或在 ComfyUI 中保存工作流。";

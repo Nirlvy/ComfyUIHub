@@ -31,14 +31,17 @@ internal static class WorkflowFile
     }
 }
 
-internal sealed record WorkflowOption(string Field, string? Value, bool External);
+internal sealed record WorkflowOption(string Field, string? Value, bool External, bool Linked = false,
+    string? LocalValue = null);
 internal sealed record WorkflowNode(string Key, string Type, string? Package, string? Repository,
     bool Skipped, WorkflowOption[] Options, string? Version = null)
 {
     internal string Location => "#" + Key.Replace("/", " › #");
+    // Read-only numeric evidence. Keep this separate from installable selector choices.
+    internal WorkflowOption[] Parameters { get; init; } = [];
 }
 
-internal sealed class WorkflowGraph
+internal sealed partial class WorkflowGraph
 {
     private readonly Dictionary<string, JsonElement> definitions = new();
     private readonly Dictionary<string, List<string>> upstream = new();
@@ -59,6 +62,7 @@ internal sealed class WorkflowGraph
     {
         using var doc = WorkflowFile.Open(content);
         var graph = new WorkflowGraph(token);
+        var selectors = new SelectorValues();
         var root = doc.RootElement;
         if (root.Get("prompt").ValueKind == JsonValueKind.Object &&
             root.Get("prompt").EnumerateObject().Any(x => x.Value.Get("class_type").Text() != null))
@@ -73,9 +77,10 @@ internal sealed class WorkflowGraph
             if (root.EnumerateObject().Any(x => x.Value.Get("class_type").Text() != null))
                 throw new InvalidDataException("画布与 API 工作流混在同一个文件，请分别导出。");
             graph.Collect(root, 0);
-            graph.Visit(root, "", false, []);
+            graph.Visit(root, "", false, selectors, new());
         }
-        else graph.ReadApi(root);
+        else graph.ReadApi(root, selectors);
+        selectors.Resolve();
         graph.definitions.Clear();
         return graph;
     }
@@ -146,7 +151,7 @@ internal sealed class WorkflowGraph
         return used;
     }
 
-    private void ReadApi(JsonElement root)
+    private void ReadApi(JsonElement root, SelectorValues selectors)
     {
         Api = true;
         var ids = new HashSet<string>();
@@ -172,73 +177,38 @@ internal sealed class WorkflowGraph
                         link[0].Id() is { } from && link[1].Index() >= 0) Connect(key, from);
                 }
             var meta = node.Get("_meta");
-            Nodes.Add(new(key, type, SafeLabel(meta.Get("cnr_id")), SafeLabel(meta.Get("aux_id"), true), false, Selector.For(type)
-                .Where(s => inputs.Get(s.Field).ValueKind != JsonValueKind.Undefined)
-                .Select(s => new WorkflowOption(s.Field, Choice(inputs.Get(s.Field)), false)).ToArray(), SafeLabel(meta.Get("ver"))));
+            Nodes.Add(new(key, type, SafeLabel(meta.Get("cnr_id")), SafeLabel(meta.Get("aux_id"), true), false,
+                selectors.Api(key, type, inputs, meta, out var parameters), SafeLabel(meta.Get("ver"))) { Parameters = parameters });
         }
     }
 
-    private static string? Choice(JsonElement value)
+    private readonly record struct Edge(string? Id, string From, int Output, string To, int Input);
+
+    private List<Edge> ReadEdges(JsonElement graph, bool legacy)
     {
-        var s = value.Text() ?? value.Get("key").Text();
-        return s is { Length: > 0 and <= 100 } && !s.Any(char.IsControl) ? s : null;
-    }
-
-    private static string? Widget(JsonElement values, string name, int slot) =>
-        values.ValueKind == JsonValueKind.Object ? Choice(values.Get(name)) :
-        values.ValueKind == JsonValueKind.Array && slot >= 0 && slot < values.GetArrayLength() ? Choice(values[slot]) : null;
-
-    private static string? InputLink(JsonElement node, string field) =>
-        node.Get("inputs").Items().FirstOrDefault(i => i.Get("name").Text() == field).Get("link").Id();
-
-    private static WorkflowOption Option(string type, JsonElement node, Selector selector, Dictionary<string, string?> exposed)
-    {
-        if (InputLink(node, selector.Field) is { } link)
-            return new(selector.Field, exposed.GetValueOrDefault(link), exposed.ContainsKey(link));
-        var values = node.Get("widgets_values");
-        int slot = selector.Widget;
-        // Some exporters omit the extra seed control widget in KSampler.
-        int seedControl = type == "KSamplerAdvanced" ? 2 : 1;
-        if (type is "KSampler" or "KSamplerAdvanced" && values.ValueKind == JsonValueKind.Array &&
-            values.GetArrayLength() > seedControl && values[seedControl].ValueKind == JsonValueKind.Number) slot--;
-        return new(selector.Field, Widget(values, selector.Field, slot), false);
-    }
-
-    private Dictionary<string, string?> Exposed(JsonElement definition, JsonElement instance, Dictionary<string, string?> outer)
-    {
-        var values = instance.Get("widgets_values");
-        var portsByName = instance.Get("inputs").Items().Where(x => x.Get("name").Text() != null)
-            .ToLookup(x => x.Get("name").Text()!);
-        var inputs = definition.Get("inputs").Items().ToArray();
-        ports += inputs.Length;
-        if (ports > 64000) throw new InvalidDataException("子图输入数量过多。");
-        bool HasWidget(JsonElement input) =>
-            input.Get("type").Text() is "INT" or "FLOAT" or "STRING" or "BOOLEAN" or "COMBO" ||
-            portsByName[input.Get("name").Text() ?? ""].Any(x => x.Get("widget").ValueKind == JsonValueKind.Object);
-        bool complete = values.ValueKind == JsonValueKind.Array && values.GetArrayLength() == inputs.Length;
-        bool compact = !complete && values.ValueKind == JsonValueKind.Array && values.GetArrayLength() == inputs.Count(HasWidget);
-        var result = new Dictionary<string, string?>();
-        int slot = 0;
-        foreach (var input in inputs)
+        var result = new List<Edge>();
+        foreach (var link in graph.Get("links").Items())
         {
-            string name = input.Get("name").Text() ?? "";
-            var connected = portsByName[name].FirstOrDefault().Get("link").Id();
-            int index = complete || (compact && HasWidget(input)) ? slot++ : -1;
-            string? value = connected == null ? Widget(values, name, index) : outer.GetValueOrDefault(connected);
-            foreach (var link in input.Get("linkIds").Items())
-            {
-                if (++ports > 64000 || !result.TryAdd(Key(link), value))
-                    throw new InvalidDataException("子图输入连线重复或数量过多。");
-            }
+            if (links + result.Count >= 64000) throw new InvalidDataException("展开后连线过多，无法完整检查。");
+            bool tuple = link.ValueKind == JsonValueKind.Array && link.GetArrayLength() >= (legacy ? 4 : 5);
+            // External sockets in old groups aren't internal nodes.
+            if (legacy && tuple && (link[0].ValueKind == JsonValueKind.Null || link[2].ValueKind == JsonValueKind.Null))
+                continue;
+            int start = legacy ? 0 : 1;
+            result.Add(new(legacy ? null : (tuple ? link[0] : link.Get("id")).Id(),
+                Key(tuple ? link[start] : link.Get("origin_id")), (tuple ? link[start + 1] : link.Get("origin_slot")).Index(),
+                Key(tuple ? link[start + 2] : link.Get("target_id")), (tuple ? link[start + 3] : link.Get("target_slot")).Index()));
         }
         return result;
     }
 
-    private void Visit(JsonElement graph, string prefix, bool disabled, Dictionary<string, string?> exposed, bool legacy = false)
+    private void Visit(JsonElement graph, string prefix, bool disabled, SelectorValues selectors, Scope scope, bool legacy = false)
     {
-        var instances = new HashSet<string>();
+        var instances = new Dictionary<string, Dictionary<string, int>>();
         var ids = new HashSet<string>();
         if (graph.Get("nodes").ValueKind != JsonValueKind.Array) throw new InvalidDataException("子图缺少节点列表。");
+        var edges = ReadEdges(graph, legacy);
+        if (!legacy) scope.Index(edges, prefix, graph.Get("inputNode").Get("id").Id() ?? "-10");
         int position = 0;
         foreach (var node in graph.Get("nodes").Items())
         {
@@ -254,40 +224,33 @@ internal sealed class WorkflowGraph
             {
                 if (expanding.Count >= 16 || !expanding.Add(type))
                     throw new InvalidDataException("发现循环引用或嵌套超过 16 层的子图，请检查工作流。");
-                instances.Add(id);
                 Subgraphs++;
-                if (type.StartsWith("workflow/", StringComparison.Ordinal))
-                {
-                    LegacyGroups++;
-                    Visit(definition, key + "/", skipped, [], true);
-                }
-                else Visit(definition, key + "/", skipped, Exposed(definition, node, exposed));
+                bool oldGroup = type.StartsWith("workflow/", StringComparison.Ordinal);
+                if (oldGroup) LegacyGroups++;
+                var child = oldGroup ? new Scope() : Exposed(definition, node, scope);
+                instances.Add(id, child.InstanceSlots);
+                Visit(definition, key + "/", skipped, selectors, child, oldGroup);
                 expanding.Remove(type);
                 continue;
             }
 
             var props = node.Get("properties");
+            WorkflowOption[] parameters = [];
             Nodes.Add(new(key, type, SafeLabel(props.Get("cnr_id")), SafeLabel(props.Get("aux_id"), true),
-                skipped, legacy ? [] : Selector.For(type).Select(s => Option(type, node, s, exposed)).ToArray(), SafeLabel(props.Get("ver"))));
+                skipped, legacy ? [] : selectors.Canvas(key, type, node, scope, skipped, out parameters), SafeLabel(props.Get("ver")))
+                { Parameters = parameters });
         }
 
         string entry = graph.Get("inputNode").Get("id").Id() ?? "-10";
         string exit = graph.Get("outputNode").Get("id").Id() ?? "-20";
-        foreach (var link in graph.Get("links").Items())
+        foreach (var (link, from, output, to, input) in edges)
         {
-            bool tuple = link.ValueKind == JsonValueKind.Array && link.GetArrayLength() >= 5;
-            // External sockets in old groups aren't internal nodes. Do not guess widget overrides.
-            if (legacy && tuple && (link[0].ValueKind == JsonValueKind.Null || link[2].ValueKind == JsonValueKind.Null))
-                continue;
-            int start = legacy ? 0 : 1;
-            var from = Key(tuple ? link[start] : link.Get("origin_id"));
-            var to = Key(tuple ? link[start + 2] : link.Get("target_id"));
-            int output = (tuple ? link[start + 1] : link.Get("origin_slot")).Index();
-            int input = (tuple ? link[start + 3] : link.Get("target_slot")).Index();
+            if (!legacy && !disabled && prefix != "" && to == exit && input >= 0 && link != null)
+                selectors.Export(prefix[..^1], input, scope.Link(link, to, input));
             var source = prefix != "" && from == entry ? prefix + "$in" + output :
-                prefix + from + (instances.Contains(from) ? "/$out" + output : "");
+                prefix + from + (instances.ContainsKey(from) ? "/$out" + output : "");
             var target = prefix != "" && to == exit ? prefix + "$out" + input :
-                prefix + to + (instances.Contains(to) ? "/$in" + input : "");
+                prefix + to + (instances.TryGetValue(to, out var slots) ? "/$in" + slots.GetValueOrDefault(link ?? "", input) : "");
             Connect(target, source);
         }
     }

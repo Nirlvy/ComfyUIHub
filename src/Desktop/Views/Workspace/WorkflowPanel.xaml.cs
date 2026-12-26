@@ -11,6 +11,51 @@ namespace Hub;
 public partial class WorkflowPanel : UserControl
 {
     private record Row(string Path, string Name, string Size, string Modified);
+    private sealed record CoreNotice(WorkflowFinding First, string Heading, string Body, string More)
+    {
+        public bool HasMore => More.Length != 0;
+        public string Tint => First.Support == CoreSupport.Missing ? "#FFF2DA" : "#EAF2FB";
+
+        internal static CoreNotice? From(IEnumerable<(string File, WorkflowFinding Item)> rows)
+        {
+            var issues = rows.Where(x => x.Item.Area == WorkflowArea.Core)
+                .OrderByDescending(x => x.Item.Support == CoreSupport.Missing).ToArray();
+            if (issues.Length == 0) return null;
+            var first = issues[0].Item;
+            string title = first.Support == CoreSupport.Missing ? "本体缺少所需能力" : "本体版本待核对";
+            static string Explain((string File, WorkflowFinding Item) issue) =>
+                (issue.File.Length == 0 ? "" : issue.File + "  ·  ") +
+                $"{issue.Item.Evidence}  {issue.Item.Title}\n{issue.Item.Reason}";
+            string more = issues.Length > 1 ? string.Join("\n\n", issues.Take(40).Select(Explain)) +
+                (issues.Length > 40 ? "\n仅显示前 40 项，请按单文件核对。" : "") : "";
+            if (issues.Length > 1) title += $" · 共 {issues.Length} 项提示";
+            return new(first, title, Explain(issues[0]), more);
+        }
+    }
+
+    private void ShowCore(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: WorkflowFinding finding }) ViewCore(finding);
+    }
+
+    private void ViewCore(WorkflowFinding finding)
+    {
+        if (finding.Area != WorkflowArea.Core || host is not { Running: false, Checking: false } ||
+            host.Item?.Current != selected?.Current || host.Item?.Id != selected?.Id) return;
+        Owner.ShowSource(finding);
+    }
+
+    private string? EncoderNotice(string? location) =>
+        location == null || host?.ActiveRuntime is not { } group || host.Item is not { } space ||
+        WorkflowRuntime.HasEncoder(group, space.Active) ? null :
+        $"{location}  PixaromaSaveVideo · 工作区未找到编码器，可单独补装 {WorkflowRuntime.EncoderPackage}。";
+
+    private void ShowEncoder(object sender, RoutedEventArgs e)
+    {
+        if (!Editable || host?.Item?.Id != selected?.Id || sender is not FrameworkElement { DataContext: string }) return;
+        Owner.PackageSheet.Open(WorkflowRuntime.EncoderPackage);
+    }
+
     private WorkspacePage? host;
     private WorkspaceItem? selected;
 
@@ -58,14 +103,22 @@ public partial class WorkflowPanel : UserControl
               .Select(f => new Row(f.FullName, Path.GetRelativePath(folder, f.FullName), Package.FormatSize(f.Length),
                   f.LastWriteTime.ToString("yyyy-MM-dd HH:mm"))).ToArray();
             Grid.ItemsSource = files;
-            Grid.SelectedItem = files.FirstOrDefault(x => x.Path == prefer) ?? files.FirstOrDefault();
+            var match = files.FirstOrDefault(x => x.Path.Equals(prefer, StringComparison.OrdinalIgnoreCase));
+            Grid.SelectedItem = match ?? (explicitOpen ? null : files.FirstOrDefault());
             Grid.Visibility = files.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             Message.Text = "";
             Message.Visibility = Visibility.Collapsed;
         }
         catch (Exception ex) { Feedback("无法读取工作流目录。" + ex.Message); }
         finally { refreshing = false; }
-        CheckSelected(explicitOpen && Grid.SelectedItem is Row picked && picked.Path == prefer);
+        CheckSelected(explicitOpen);
+        if (explicitOpen && Grid.SelectedItem == null && string.IsNullOrEmpty(Message.Text))
+        {
+            Numbers.Text = "未找到指定的工作流";
+            EmptyTitle.Text = "这份工作流可能已移走或改名";
+            EmptyHelp.Text = Grid.Items.Count > 0 ? "请在上方选择其他文件，或按 F5 刷新列表。" :
+                "当前工作区内没有找到 JSON。可以重新导入，或按 F5 刷新列表。";
+        }
     }
 
     internal void Leave()
@@ -91,8 +144,9 @@ public partial class WorkflowPanel : UserControl
         UpdateBatch();
         ImportButton.IsEnabled = Editable;
         RemoveButton.IsEnabled = SingleFile.Visibility == Visibility.Visible && Editable && Grid.SelectedItem is Row;
-        Findings.IsEnabled = Inactive.IsEnabled = host is { Running: false, Checking: false };
-        if (PreviewButton != null) PreviewButton.IsEnabled = Findings.IsEnabled && CanPreview;
+        SingleEncoder.IsEnabled = BatchEncoder.IsEnabled = Editable;
+        Findings.IsEnabled = Inactive.IsEnabled = VersionRows.IsEnabled = host is { Running: false, Checking: false };
+        UpdatePreviewAction();
     }
 
     private void Changed(object sender, SelectionChangedEventArgs e)
@@ -106,8 +160,11 @@ public partial class WorkflowPanel : UserControl
         UpdateButtons();
         evaluating?.Cancel();
         Report = null;
+        Checking = Task.CompletedTask;
         ResetSelections();
-        Findings.ItemsSource = Inactive.ItemsSource = null;
+        SingleCore.Content = null;
+        SingleEncoder.Content = null;
+        Findings.ItemsSource = Inactive.ItemsSource = VersionRows.ItemsSource = null;
         Numbers.Text = Grid.Items.Count == 0 ? "当前工作区还没有工作流" : "正在读取…";
         Warning.Visibility = Visibility.Collapsed;
         Results.Visibility = Progress.Visibility = Visibility.Collapsed;
@@ -166,7 +223,9 @@ public partial class WorkflowPanel : UserControl
             if (!info.Exists || info.LastWriteTimeUtc != modified)
                 throw new InvalidDataException("检查时文件已变化，请重新检查。");
             Report = report;
-            SingleRuntime.Text = DescribeRuntime([graph]);
+            SingleEncoder.Content = EncoderNotice(report.EncoderUse);
+            ShowParameters(graph);
+            SingleRuntime.Text = DescribeRuntime([graph]) + CoreSummary(report.CoreChecks, report.Findings, live != null);
             SetSelections(graph, report, workspace, row, digest);
             Present(report, warning);
             if (explicitOpen && IsVisible && ReferenceEquals(Grid.SelectedItem, row))
@@ -191,6 +250,26 @@ public partial class WorkflowPanel : UserControl
         }
     }
 
+    private void ShowParameters(WorkflowGraph graph)
+    {
+        var values = graph.Nodes.Where(n => !n.Skipped)
+            .SelectMany(n => n.Options.Concat(n.Parameters).Select(p => (Node: n, Parameter: p)))
+            .OrderByDescending(x => x.Parameter.External).ThenByDescending(x => x.Parameter.Linked).ToArray();
+        Parameters.Visibility = values.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Parameters.IsExpanded = false;
+        var external = values.Count(x => x.Parameter.External);
+        var unknown = values.Count(x => x.Parameter.Value == null);
+        Parameters.Header = $"工作流参数  ·  {values.Length} 项" + (external > 0 ? $"  ·  子图传入 {external} 项" : "") +
+            (unknown > 0 ? $"  ·  待核对 {unknown} 项" : "");
+        EffectiveValues.Text = string.Join("\n", values.Take(100).Select(x =>
+        {
+            var p = x.Parameter;
+            string original = p.Value != null && p.LocalValue != null && p.Value != p.LocalValue ?
+                $"（控件原值 {p.LocalValue}）" : "";
+            return $"{x.Node.Location}  {x.Node.Type}.{p.Field} = {p.Value ?? "未确定"}{WorkflowCheck.Origin(p)}{original}";
+        })) + (values.Length > 100 ? "\n仅显示前 100 项。" : "");
+    }
+
     private void Present(WorkflowReport report, string? warning)
     {
         bool live = report.Available > 0;
@@ -203,7 +282,7 @@ public partial class WorkflowPanel : UserControl
         if (!report.HasOutput && report.Total > 0) warning += " 未识别输出节点，无法确认执行路径。";
         Warning.Text = warning?.Trim() ?? "";
         Warning.Visibility = string.IsNullOrEmpty(Warning.Text) ? Visibility.Collapsed : Visibility.Visible;
-        if (report.Findings.Length > 80)
+        if (report.Findings.Count(x => x.Area != WorkflowArea.Core) > 80)
         {
             Warning.Text += " 问题较多，当前只显示前 80 项。";
             Warning.Visibility = Visibility.Visible;
@@ -211,7 +290,7 @@ public partial class WorkflowPanel : UserControl
         Bypassed.Header = $"已旁路或禁用    {report.Skipped} 个节点    ·    默认不安装" + (report.Inactive.Length > 80 ? "（前 80 组）" : "");
         Bypassed.Visibility = report.Inactive.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Bypassed.IsExpanded = Details.IsExpanded = false;
-        Details.Header = live ? "已核对的节点和选项" : "启动后可核对的项目";
+        Details.Header = live ? "本次服务的节点和选项" : "本体声明与工作流参数";
         Details.Visibility = report.Details.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Proof.Text = string.Join("\n", report.Details.Take(100)) + (report.Details.Length > 100 ? "\n仅显示前 100 条。" : "");
         Empty.Visibility = Visibility.Collapsed;
@@ -223,6 +302,10 @@ public partial class WorkflowPanel : UserControl
         host?.ActiveRuntime is { } group && host.Item is { } space ?
             WorkflowRuntime.Describe(group, space.Active, Owner.Home.SelectedProfile, graphs,
                 host.DetectedHardware, host.RuntimeProblem(space)) : "";
+
+    private static string CoreSummary(int count, IEnumerable<WorkflowFinding> findings, bool live) =>
+        count == 0 || findings.Any(f => f.Area == WorkflowArea.Core) ? "" :
+            $"\n已核对 {count} 项本体声明" + (live ? "及当前服务返回的选项。" : "，注册情况待启动确认。");
 
     private void Feedback(string text)
     {

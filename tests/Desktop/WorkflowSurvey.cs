@@ -11,7 +11,7 @@ public partial class MainWindow
         ProviderChecks.Run();
         string lab = Path.GetFullPath("build/checks/civitai-lab");
         var rev = new Revision("clean", "cpu", lab, new([], [], true), [], "", 0, "",
-            new() { ["ComfyUI"] = new("Comfy-Org/ComfyUI", "", "v0.41.0", "", "随附版本") }, "");
+            new() { ["ComfyUI"] = WorkflowEffectiveChecks.Core041 }, "");
         WorkspaceItem space = new("w", "blank", rev.Id, [rev], [], [], [], [], []);
         var rows = new List<object>();
         foreach (var path in Directory.GetFiles(Path.Combine(lab, "json"), "*.json").Order())

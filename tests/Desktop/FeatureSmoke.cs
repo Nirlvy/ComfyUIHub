@@ -225,6 +225,13 @@ public partial class MainWindow
             Close();
             return;
         }
+        if (mode is "workflow-compat" or "workflow-compat-install" or "workflow-compat-encoder" or
+            "workflow-compat-run" or "workflow-compat-inspect")
+        {
+            await WorkflowCompatibilitySmoke(mode, Capture);
+            Close();
+            return;
+        }
         if (mode == "workflow-batch")
         {
             await WorkflowBatchSmoke(Capture);
@@ -294,6 +301,7 @@ public partial class MainWindow
         if (mode is "workflow-check" or "workflows" or "workflows-installed")
         {
             WorkflowChecks();
+            WorkflowEffectiveChecks.Run();
             WorkflowIndexChecks();
             if (mode == "workflows") await WorkflowSmoke(Capture);
             if (mode == "workflows-installed") await InstalledWorkflowSmoke(Capture);

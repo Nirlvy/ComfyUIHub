@@ -17,6 +17,8 @@ public partial class TrialDrawer : UserControl
     private WorkspaceRequest? reviewed;
     private BatchReview? plan;
     private int pendingItems;
+    private string? coreNotice;
+    private string? encoderNotice;
     private string? local, completedId, previewControl;
     private bool cancelled;
     private System.Windows.IInputElement? previousFocus;
@@ -163,7 +165,8 @@ public partial class TrialDrawer : UserControl
         if (!Progress.IsIndeterminate) Progress.Value = 100d * t.Done / t.Total;
     }
 
-    internal async Task<BatchReview?> Preview(WorkspacePage page, WorkspaceRequest request, int pendingBatch = 0)
+    internal async Task<BatchReview?> Preview(WorkspacePage page, WorkspaceRequest request, int pendingBatch = 0,
+        string? coreNotice = null, string? encoderNotice = null)
     {
         ShowPanel(page);
         reviewed = null;
@@ -171,6 +174,8 @@ public partial class TrialDrawer : UserControl
         Panel(Screen.Resolving, "预览变更", "", "取消解析");
         Step.Text = "核对来源与依赖";
         pendingItems = request.Workflow?.Pending ?? pendingBatch;
+        this.coreNotice = coreNotice;
+        this.encoderNotice = encoderNotice;
         Explain.Text = request.Workflows is { } files ? $"正在合并 {files.Length} 份工作流的插件与 Python 依赖…" :
             $"正在读取 {request.Choices!.Length} 个插件的声明…";
         Hint.Text = "仅解析与缓存源码，不运行插件。原工作区保持不变。";
@@ -239,7 +244,9 @@ public partial class TrialDrawer : UserControl
         var summary = value.Packages.Where(p => p.Added && p.Owners.Length > 1)
             .Select(p => $"{p.Name} 由 {p.Owners.Length} 个插件共用，仅安装一份。");
         Warnings.Text = string.Join("\n", summary.Concat(value.Warnings).Prepend(pending > 0 ?
-            $"仍有 {pending} 项未纳入本次安装。" : "").Where(x => x.Length > 0));
+            $"仍有 {pending} 项未纳入本次安装。" : "").Prepend(coreNotice == null ? "" :
+            $"仅补装插件和 Python 包，本体版本保持不变。\n{coreNotice}").Prepend(encoderNotice ?? "")
+            .Where(x => x.Length > 0));
         ValidateName();
     }
 
@@ -310,7 +317,10 @@ public partial class TrialDrawer : UserControl
                 Stats.ItemsSource = new Dictionary<string, string> {
                     ["新增插件"] = $"{plan.Plugins.Length} 个", ["新增私有包"] = $"{plan.Packages.Count(p => p.Added)} 个" };
                 Hint.Text = "未启动 ComfyUI。节点注册、选项与画布效果待验证。";
-                if (pendingItems > 0) Warn($"另有 {pendingItems} 项未纳入本次安装。");
+                if (pendingItems > 0 || encoderNotice != null)
+                    Warn((pendingItems > 0 ? $"另有 {pendingItems} 项未纳入本次安装。" : "") +
+                        (coreNotice == null ? "" : "本体版本仍需单独核对。") +
+                        (encoderNotice == null ? "" : "请回到工作流检查视频编码器。"));
                 return;
             }
             if (!ok || created?.Active.Trial is not { } result)

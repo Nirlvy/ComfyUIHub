@@ -45,7 +45,7 @@ internal sealed class WorkflowChoice : INotifyPropertyChanged
         _ => Item.Category
     };
     public string Subtitle => Item.Area == WorkflowArea.Skipped || Item.Component != null ? Item.Reason :
-        Item.Area == WorkflowArea.Option && Item.Search != null ? $"补充选项 {Item.Title}" :
+        Item.Area == WorkflowArea.Option && Item.Search != null ? $"补充选项 {Item.Title}{Item.OptionOrigin}" :
         known?.UserHint ?? Item.Reason;
     public string Evidence => Item.Reason + "\n" + Item.Evidence;
     public bool Selectable => Item.Search != null && Item.Component == null;

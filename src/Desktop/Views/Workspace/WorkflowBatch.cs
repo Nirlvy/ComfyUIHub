@@ -7,19 +7,19 @@ namespace Hub;
 
 public partial class WorkflowPanel
 {
-    private sealed record BatchFile(string File, string Digest, WorkflowFinding[] Findings);
+    private sealed record BatchFile(string File, string Digest, WorkflowFinding[] Findings, int CoreChecks, string? EncoderUse);
     private BatchFile[] batchFiles = [];
     private WorkflowChoice[] mergedChoices = [];
     internal WorkflowChoice[] MergedChoices => mergedChoices;
 
-    private static BatchFile[] AnalyzeBatch(WorkspaceItem workspace, Plugin[] plugins, IndexedFlow[] files, CancellationToken token)
+    private static BatchFile[] AnalyzeBatch(WorkspaceItem workspace, Plugin[] plugins, IndexedFlow[] files, NodeRegistry? live, CancellationToken token)
     {
         var conflicts = WorkflowCheck.ConflictingTypes(files.SelectMany(f => f.Graph!.Nodes));
         return files.Select(file =>
         {
             token.ThrowIfCancellationRequested();
-            var report = WorkflowCheck.Analyze(file.Graph!, workspace, null, plugins, conflicts);
-            return new BatchFile(file.File, file.Digest!, report.Findings);
+            var report = WorkflowCheck.Analyze(file.Graph!, workspace, live, plugins, conflicts);
+            return new BatchFile(file.File, file.Digest!, report.Findings, report.CoreChecks, report.EncoderUse);
         }).ToArray();
     }
 
@@ -29,6 +29,9 @@ public partial class WorkflowPanel
         var previous = mergedChoices.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
         batchFiles = files;
         var rows = files.SelectMany(f => f.Findings.Select(x => (f.File, Item: x))).ToArray();
+        BatchCore.Content = CoreNotice.From(rows);
+        BatchEncoder.Content = EncoderNotice(files.FirstOrDefault(f => f.EncoderUse != null) is { } video
+            ? $"{video.File}  ·  {video.EncoderUse}" : null);
         mergedChoices = rows.Where(x => x.Item.Search != null && x.Item.Component == null)
             .GroupBy(x => x.Item.Search!, StringComparer.OrdinalIgnoreCase)
             .Select(group =>
@@ -46,8 +49,9 @@ public partial class WorkflowPanel
                 return choice;
             }).OrderByDescending(c => c.Picked).ThenBy(c => c.Name).ToArray();
         BatchChoices.ItemsSource = mergedChoices;
-        var notes = rows.Where(x => x.Item.Search == null || x.Item.Component != null)
-            .Select(x => $"{x.File} · {x.Item.Title} · {x.Item.Reason}").Distinct().ToArray();
+        var notes = rows.Where(x => x.Item.Area != WorkflowArea.Core && (x.Item.Search == null || x.Item.Component != null))
+            .Select(x => $"{x.File} · {x.Item.Title} · {x.Item.Reason}" +
+                (x.Item.Area == WorkflowArea.Provenance ? "\n" + x.Item.Evidence : "")).Distinct().ToArray();
         BatchUnresolved.Visibility = notes.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         BatchUnresolved.Header = $"需人工核对 {notes.Length} 项，未纳入安装";
         BatchNotes.Text = string.Join("\n", notes.Take(40)) + (notes.Length > 40 ? "\n仅显示前 40 项。" : "");
@@ -60,6 +64,7 @@ public partial class WorkflowPanel
     {
         if (BatchButton == null || IndexView.Visibility != Visibility.Visible) return;
         var count = mergedChoices.Count(c => c.Picked);
+        int candidates = mergedChoices.Count(c => c.Picked && c.Item.Area == WorkflowArea.Option);
         bool ready = comparing == null && indexing == null && included.Length > 0 && index?.Error == null;
         BatchButton.IsEnabled = Editable && ready && count is > 0 and <= 40;
         BatchChoices.IsEnabled = ready;
@@ -69,7 +74,8 @@ public partial class WorkflowPanel
         BatchSummary.Text = comparing != null ? "正在合并依赖…" : included.Length == 0 ? "请选择要检查的工作流" :
             count > 40 ? "单次最多安装 40 个插件，请减少选择" :
             mergedChoices.Length == 0 ? $"已选 {included.Length} 份 · 暂无可补装插件" :
-            $"{included.Length} 份工作流 · 已选 {count} / {mergedChoices.Length} 个插件";
+            $"{included.Length} 份工作流 · 已选 {count} / {mergedChoices.Length} 个插件" +
+                (candidates > 0 ? $"，含 {candidates} 个参数候选" : "");
     }
 
     private async void SelectAllFiles(object sender, RoutedEventArgs e) => await ToggleFiles();
@@ -111,7 +117,8 @@ public partial class WorkflowPanel
             }).ToArray();
             if (!workflows.Select(w => w.File).ToHashSet().SetEquals(included))
                 throw new InvalidDataException("所选文件有变化，请重新分析。");
-            return await Owner.Trial.Preview(host, host.ForCurrent("batch-review") with { Workflows = workflows }, pending);
+            return await Owner.Trial.Preview(host, host.ForCurrent("batch-review") with { Workflows = workflows }, pending,
+                (BatchCore.Content as CoreNotice)?.Body, BatchEncoder.Content as string);
         }
         catch (Exception ex) { BatchSummary.Text = ex.Message; return null; }
     }

@@ -8,6 +8,45 @@
                 <ResourceDictionary Source="WorkflowArt.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="Show"/>
+            <Style x:Key="NoticeVisibility" TargetType="ContentControl">
+                <Style.Triggers>
+                    <Trigger Property="Content" Value="{x:Null}">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <DataTemplate x:Key="EncoderNotice">
+                <Border Margin="0,3,0,10" CornerRadius="7" Background="#EFF5FD" Padding="12,9">
+                    <StackPanel>
+                        <DockPanel>
+                            <ui:Button Content="按包名补装" Click="ShowEncoder" DockPanel.Dock="Right"
+                                       Margin="8,0,0,0" Padding="10,5" FontSize="12.5"
+                                       ToolTip="打开 imageio-ffmpeg 安装预览，确认后作为手动包保留"/>
+                            <TextBlock Text="保存 MP4 需要 FFmpeg" Foreground="#203D57" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        </DockPanel>
+                        <TextBlock Text="{Binding}" Margin="0,5,0,0" TextWrapping="Wrap" Foreground="#344D65" FontSize="13"/>
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+            <DataTemplate x:Key="CoreNotice">
+                <Border Margin="0,6,0,10" CornerRadius="7" Background="{Binding Tint}" Padding="12,10">
+                    <StackPanel>
+                        <DockPanel>
+                            <ui:Button Content="查看本体版本" Click="ShowCore" Padding="10,5" FontSize="12.5"
+                                       Tag="{Binding First}" DockPanel.Dock="Right" Margin="8,0,0,0"
+                                       ToolTip="查看当前工作区的 ComfyUI 版本，不会自动切换或安装"/>
+                            <TextBlock VerticalAlignment="Center" Text="{Binding Heading}" Foreground="#203D57"
+                                       TextWrapping="Wrap" FontWeight="SemiBold"/>
+                        </DockPanel>
+                        <TextBlock Text="{Binding Body}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="#344D65" FontSize="13"/>
+                        <Expander Header="查看全部本体提示" Visibility="{Binding HasMore,Converter={StaticResource Show}}"
+                                  HorizontalContentAlignment="Stretch" Padding="0,5" Margin="0,4,0,0">
+                            <TextBlock Text="{Binding More}" TextWrapping="Wrap" Margin="4" FontSize="13"/>
+                        </Expander>
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
             <DataTemplate x:Key="Finding">
                 <Border BorderBrush="#E3EBF4" BorderThickness="0,1,0,0" Padding="14,0,7,0">
                     <DockPanel MinHeight="{Binding RowHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
@@ -45,7 +84,7 @@
                                         </Border>
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="#152C45" VerticalAlignment="Center"/>
                                     </DockPanel>
-                                    <TextBlock Text="{Binding Subtitle}" FontSize="12.5" Foreground="#4C647F" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Subtitle}" FontSize="12.5" Foreground="#4C647F" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                     <TextBlock Text="{Binding Usage}" Visibility="{Binding HasUsage,Converter={StaticResource Show}}" FontSize="12" Foreground="#315D88" TextTrimming="CharacterEllipsis" ToolTip="{Binding Usage}"/>
                                 </StackPanel>
                             </DockPanel>
@@ -110,7 +149,20 @@
                                     <TextBlock x:Name="Headline" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
                                 </DockPanel>
                                 <TextBlock x:Name="SingleRuntime" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="17,0,12,10"/>
+                                <ContentControl x:Name="SingleCore" HorizontalContentAlignment="Stretch" Style="{StaticResource NoticeVisibility}"
+                                                ContentTemplate="{StaticResource CoreNotice}" Margin="14,0"/>
+                                <ContentControl x:Name="SingleEncoder" HorizontalContentAlignment="Stretch" Style="{StaticResource NoticeVisibility}"
+                                                ContentTemplate="{StaticResource EncoderNotice}" Margin="14,0"/>
+                                <Expander x:Name="Parameters" HorizontalContentAlignment="Stretch" FontSize="13"
+                                          Foreground="#164F82" Padding="12,5" Margin="0,0,0,4">
+                                    <TextBlock x:Name="EffectiveValues" Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                               Margin="12,4,12,10" LineHeight="21"/>
+                                </Expander>
                                 <ItemsControl x:Name="Findings" ItemTemplate="{StaticResource Finding}"/>
+                                <Expander x:Name="Versions" HorizontalContentAlignment="Stretch" FontSize="13"
+                                          Foreground="#30506F" Padding="12,5">
+                                    <ItemsControl x:Name="VersionRows" ItemTemplate="{StaticResource Finding}"/>
+                                </Expander>
                                 <Border x:Name="Passed" Margin="16,4,16,17" Padding="14,14" CornerRadius="7" Background="#E5F6F0" Visibility="Collapsed">
                                     <TextBlock x:Name="PassedText" Foreground="#07664D" TextWrapping="Wrap"/>
                                 </Border>
@@ -180,6 +232,10 @@
                             </DockPanel>
                             <TextBlock Text="合并所选文件的依赖，共用插件只装一次。维护建议始终检查整个工作区。" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,6"/>
                             <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="134"><StackPanel x:Name="FileSelection"/></ScrollViewer>
+                            <ContentControl x:Name="BatchCore" HorizontalContentAlignment="Stretch" Style="{StaticResource NoticeVisibility}"
+                                            ContentTemplate="{StaticResource CoreNotice}"/>
+                            <ContentControl x:Name="BatchEncoder" HorizontalContentAlignment="Stretch" Style="{StaticResource NoticeVisibility}"
+                                            ContentTemplate="{StaticResource EncoderNotice}"/>
                             <Border Background="#EFF5FD" CornerRadius="7" Margin="0,10,0,0" Padding="12,9">
                                 <DockPanel>
                                     <ui:Button x:Name="BatchButton" DockPanel.Dock="Right" Content="预览合并安装" Click="BatchPreview" Appearance="Primary" Margin="10,0,0,0" VerticalAlignment="Center"/>
