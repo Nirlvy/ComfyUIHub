@@ -299,6 +299,7 @@
                         </Border>
                         <DockPanel Grid.Row="3" Margin="0,14,0,9">
                             <ui:Button x:Name="KeepItem" DockPanel.Dock="Right" Visibility="Collapsed" Click="KeepSelected" Content="保护" Margin="8,0,0,0"/>
+                            <ui:Button x:Name="RemovePlugin" DockPanel.Dock="Right" Visibility="Collapsed" Click="ForgetPlugin" Content="卸载插件" Margin="8,0,0,0"/>
                             <ui:Button x:Name="RemovePackage" DockPanel.Dock="Right" Visibility="Collapsed" Click="ForgetPackage" Content="移出手动包" Margin="8,0,0,0"/>
                             <ui:Button x:Name="ChangeVersion" DockPanel.Dock="Right" Visibility="Collapsed" Click="SetPackage" Content="指定版本" Margin="8,0,0,0"/>
                             <ui:Button x:Name="Related" Content="查看依赖包" Click="Trace" DockPanel.Dock="Right" Visibility="Collapsed"/>
@@ -313,5 +314,6 @@
         </Grid>
         <local:TrialDrawer Grid.Row="1" x:Name="Trial" Visibility="Collapsed"/>
         <local:PackageDrawer Grid.Row="1" x:Name="PackageSheet" Visibility="Collapsed"/>
+        <local:RemovalDrawer Grid.Row="1" x:Name="Removal" Visibility="Collapsed"/>
     </Grid>
 </ui:FluentWindow>

@@ -225,6 +225,12 @@ public partial class MainWindow
             Close();
             return;
         }
+        if (mode == "workflow-deps")
+        {
+            await WorkflowDependencies(Capture);
+            Close();
+            return;
+        }
         if (mode is "trial" or "trial-view")
         {
             await TrialSmoke(Capture, mode == "trial");

@@ -189,6 +189,22 @@ class Batch(unittest.TestCase):
         self.assertEqual(result["workspaces"][1]["protected"], ["plugin:A"])
         self.assertEqual(result, ws.action(request))
 
+    def test_install_without_engine_and_local_opt_in(self):
+        self.rev["packages"] = {}
+        plan = self.review(self.plugin("A"))
+        self.write_db()
+        with patch.object(trial_server, "validate", side_effect=AssertionError("service must not run")), \
+                patch.object(ws, "probe"), patch.object(ws, "validate", return_value={}):
+            for op in ("flow-copy", "flow-apply"):
+                result = ws.action(dict(self.request, action=op, name="copy", review=plan["id"],
+                                        manageLocal=op == "flow-apply"))
+        current, copy = result["workspaces"]
+        self.assertEqual(copy["protected"], ["plugin:A"])
+        self.assertFalse(copy["versions"][0]["workflowOrigins"])
+        self.assertEqual(current["versions"][0]["workflowOrigins"]["A"]["digest"], self.flow["digest"])
+        self.assertEqual(current["snapshots"][0]["revision"], self.rev["id"])
+        self.assertNotIn("trial", current["versions"][0])
+
     def test_snapshot_preflight_and_changed_workflow(self):
         self.item.update(protected=["package:private"], locked=["ComfyUI"])
         snap = snapshots.save(self.store, self.item, self.rev, "版本一", True, note="保存备注")

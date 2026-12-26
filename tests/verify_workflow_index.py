@@ -30,7 +30,7 @@ def fixture(parent, *, interpreter=False):
     for kind in ("python", "torch", "common"):
         layer = store / kind / "synthetic"
         layer.mkdir(parents=True)
-        (layer / "fixture.txt").write_text(kind)
+        (layer / ("common.txt" if kind == "common" else "fixture.txt")).write_text(kind)
         if interpreter and kind == "python":
             filename, digest = bootstrap.PYTHONS[group["python"]]
             bundled = root / ".tools/bootstrap" / filename
@@ -180,6 +180,78 @@ class IndexTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "保护"):
             self.run_copy()
         self.unchanged()
+
+    def review_removal(self, plugin=None, file=None, refs=None):
+        scope = dict(self.scope, references=refs or {"a.json": ["Brush"], "video/a.json": ["Brush"]})
+        return ws.action(dict(self.request, action="removal-review", component=plugin,
+                              name=file, scope=scope))["result"]["removal"]
+
+    def test_uninstall_rechecks_scope_and_preserves_history(self):
+        self.assertFalse(self.review_removal(plugin="Brush")["id"])
+        self.assertFalse(self.review_removal(file="video/a.json")["id"])  # no installation provenance
+        plan = self.review_removal(plugin="Cinema")
+        self.assertEqual(plan["plugins"], ["Cinema"])
+        apply = dict(self.request, action="removal-apply", review=plan["id"])
+        target = self.files / "a.json"
+        original = target.read_bytes()
+        target.write_bytes(original + b" ")
+        self.assertRaisesRegex(ValueError, "重新预览", ws.action, apply)
+        self.unchanged()
+        target.write_bytes(original)
+        def make_site(folder, *_):
+            path = folder / "venv/Lib/site-packages"
+            path.mkdir(parents=True)
+            return path
+        with patch.object(ws, "make_env", side_effect=make_site), patch.object(ws, "probe"):
+            updated, other = ws.action(apply)["workspaces"]
+        self.assertEqual(other["current"], self.b["current"])
+        self.assertEqual(updated["snapshots"][0]["revision"], self.a["current"])
+        rev = updated["versions"][0]
+        self.assertEqual(rev["plan"]["plugins"], ["Brush"])
+        self.assertFalse((Path(rev["path"]) / "ComfyUI/custom_nodes/Cinema").exists())
+        self.assertTrue((self.folder / "ComfyUI/custom_nodes/Cinema").exists())
+        self.assertEqual(snapshots.preference_state(Path(rev["path"])), snapshots.preference_state(self.folder))
+
+    def test_uninstall_veto_for_ambiguous_metadata_and_hidden_subgraphs(self):
+        self.assertFalse(self.review_removal(plugin="Cinema", refs={"video/a.json": ["?"], "a.json": []})["id"])
+        (self.files / "video/a.json").rename(self.files / "video/renamed.json")
+        self.scope["files"]["video/renamed.json"] = self.scope["files"].pop("video/a.json")
+        refs = {"a.json": [], "video/renamed.json": []}
+        self.assertFalse(self.review_removal(plugin="Brush", refs=refs)["id"])
+        content = b'{"nodes":[{"type":"SaveImage"}],"definitions":{"subgraphs":[{"nodes":[{"type":"Film"}]}]}}'
+        (self.files / "a.json").write_bytes(content)
+        self.scope["files"]["a.json"] = hashlib.sha256(content).hexdigest()
+        self.assertFalse(self.review_removal(plugin="Cinema", refs=refs)["id"])
+        self.unchanged()
+
+    def test_retain_locked_and_protected_plugins(self):
+        for action, key in (("lock", "Cinema"), ("protect", "plugin:Cinema")):
+            ws.action(dict(self.request, action=action, component=key, locked=True))
+            self.assertFalse(self.review_removal(plugin="Cinema")["id"])
+            ws.action(dict(self.request, action=action, component=key, locked=False))
+
+    def test_remove_only_dependencies_losing_their_last_owner(self):
+        rev = self.a["versions"][0]
+        site = self.folder / "venv/Lib/site-packages"
+        for name, child in (("standalone", "indirect"), ("indirect", ""), ("protected", "keepchild"),
+                            ("keepchild", ""), ("orphan", ""), ("exclusive", "unique"), ("unique", "")):
+            meta = site / (name + "-1.0.dist-info")
+            meta.mkdir()
+            deps = "Requires-Dist: " + child + "\n" if child else ""
+            (meta / "METADATA").write_text(f"Name: {name}\nVersion: 1.0\n" + deps)
+            rev["packages"][name] = "1.0"
+        (self.folder / "ComfyUI/custom_nodes/Cinema/requirements.txt").write_text("exclusive\nindirect\nprotected\n")
+        rev["manifest"], rev["privateBytes"] = ws.manifest(self.folder)
+        # A manual root still counts if the user removed its protection flag.
+        rev["plan"]["extra"] = ["standalone"]
+        rev["requested"] = {"standalone": "standalone"}
+        self.a["protected"] = ["package:protected"]
+        with sqlite3.connect(self.store / "catalog.sqlite") as db:
+            db.execute("UPDATE catalog SET body=? WHERE id=1", (json.dumps(catalog.compact(self.data)),))
+        db.close()
+        plan = self.review_removal(plugin="Cinema")
+        self.assertEqual(plan["packages"], ["exclusive", "unique"])
+        self.assertTrue(any("orphan" in line for line in plan["retained"]))
 
 
 if __name__ == "__main__":

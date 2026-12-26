@@ -5,12 +5,40 @@ using System.Text.Json;
 namespace Hub;
 
 public sealed record WorkflowScope(Dictionary<string, string> Files, Dictionary<string, string> Bindings,
-    string[] Locked, string[] Protected, string[]? Selected = null, string[]? Candidates = null);
+    string[] Locked, string[] Protected, string[]? Selected = null, string[]? Candidates = null,
+    Dictionary<string, string[]>? References = null);
 
 internal sealed record IndexedFlow(string File, WorkflowGraph? Graph, string? Digest, string? Error);
 internal sealed record WorkflowIndex(string Workspace, string Combination, IndexedFlow[] Files, string? Error)
 {
     internal bool Complete => Error == null && Files.Length > 0 && Files.All(f => f.Error == null);
+
+    internal WorkflowScope RemovalScope(WorkspaceItem item, Analysis inventory)
+    {
+        if (Error != null || Files.Any(f => f.Graph == null) || item.Id != Workspace || item.Current != Combination)
+            throw new InvalidDataException(Error ?? "有工作流未能解析，已保留全部依赖。");
+        var providers = new WorkflowProviders(item, inventory.Plugins);
+        Dictionary<string, string[]> references = [];
+        foreach (var file in Files)
+        {
+            HashSet<string> names = [];
+            // Include bypassed nodes and every possible provider. Runtime evidence may be stale.
+            foreach (var node in file.Graph!.Nodes)
+            {
+                if (node.Type is "Note" or "MarkdownNote" or "Reroute" or "PrimitiveNode") continue;
+                var match = providers.Resolve(node);
+                names.UnionWith(match.Candidates);
+                if (match.Hint == null && match.Candidates.Length == 0) names.Add("?");
+                foreach (var opt in node.Options)
+                    if (opt.Value == null) names.Add("?");
+                    else if (WorkflowCheck.Candidate(opt) is { } candidate)
+                        names.Add(providers.Unique(candidate) ?? candidate);
+            }
+            references[file.File] = names.Order().ToArray();
+        }
+        return new(Files.ToDictionary(f => f.File, f => f.Digest!), item.Bindings ?? [], item.Locked ?? [],
+                   item.Protected ?? [], References: references);
+    }
 
     internal WorkflowScope Scope(WorkspaceItem item)
     {
@@ -124,10 +152,10 @@ internal sealed record WorkflowAdvice(string[] References, string[] Missing, str
             foreach (var n in graph.Nodes)
                 foreach (var opt in n.Options)
                     if (opt.Value == null) pending.Add($"{file.File}  {n.Location} · 动态选项 {opt.Field}");
-                    else if (opt is { Field: "scheduler", Value: "beta57" })
+                    else if (WorkflowCheck.Candidate(opt) is { } candidate)
                     {
-                        if (sources.Unique("RES4LYF") is { } name) references.Add(name);
-                        else if (!n.Skipped) pending.Add($"{file.File}  {n.Location} · beta57 候选 RES4LYF，需服务确认");
+                        if (sources.Unique(candidate) is { } name) references.Add(name);
+                        else if (!n.Skipped) pending.Add($"{file.File}  {n.Location} · {opt.Value} 候选 {candidate}，需服务确认");
                     }
         }
         foreach (var package in inventory.Packages.Where(p => p.Owners.Any(references.Contains)))

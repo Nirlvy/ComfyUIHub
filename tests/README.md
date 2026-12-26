@@ -2,6 +2,23 @@
 
 在 Windows x64 上打开 PowerShell 7。除非另有说明，以下命令都在仓库根目录运行。测试目录 `build/checks` 与用户安装目录分开，完整安装的临时工作区可能占用数 GiB。
 
+## 工作流依赖检查
+
+从仓库根目录运行下列本机合成测试，无需启动 ComfyUI。快照测试使用临时目录联接。
+
+```powershell
+foreach ($suite in 'workflow_index','batch','resources','snapshot_copy') {
+    .\.tools\analysis\python.exe -I -B -X utf8 "tests/verify_$suite.py"
+    if ($LASTEXITCODE) { throw $suite }
+}
+```
+
+真实样本验收使用已编译的 Debug 应用、下节的 `Invoke-HubUiCheck` 函数和已有测试库 `build/checks/local-experience`。只运行准备命令，无需运行本机服务测试。用户 JSON、插件和截图均保留在本机，仓库不分发。
+
+1. 运行 `.\.tools\analysis\python.exe -I -B -X utf8 tests/prepare_experience.py workflow-deps` 建立一次性 CPU 库，已存在时跳过。将本次两个测试文件的副本放在 `build/checks/workflow-deps/待导入`。按文件名排序，第一份为含两个子图的视频工作流，第二份含四个画布标签。
+2. 设置 `$env:HUB_TEST_PLUGINS` 指向已核对的五个插件的上级目录。运行 `Invoke-HubUiCheck workflow-deps`。第一次预览可能需要联网下载 Python 包。检查两种不启动的安装方式、手动声明间接依赖、移出并清理、仅移出和单插件卸载。日志在 `build/checks/workflow-deps/result.txt`，界面截图在 `build/screenshots/dependencies-*.png`。
+3. 运行 `.\.tools\analysis\python.exe -I -B -X utf8 tests/verify_workflow_dependencies.py`。核对受管文件摘要、手动包和对照工作区，将清理前快照恢复成测试副本，比较原工作流、插件、包、补装记录和保护标记。
+
 ## 本机体验检查
 
 在 Debug 编译后运行。前三个检查只使用临时项目、合成任务和回环测试服务。`prepare_experience.py` 只读本地 CPU 测试样本的干净模板与共享层，在 `build/checks/local-experience` 新建两套工作区，不导入现有工作区。仅在该目录尚不存在时执行准备命令。该准备脚本需要本机现成的 CPU 测试样本。

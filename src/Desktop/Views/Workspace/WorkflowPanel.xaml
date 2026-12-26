@@ -13,7 +13,7 @@
                     <DockPanel MinHeight="{Binding RowHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
                         <CheckBox VerticalAlignment="Center" IsChecked="{Binding Picked, Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}"
                                   Visibility="{Binding Selectable,Converter={StaticResource Show}}" MinWidth="26" Padding="0"
-                                  AutomationProperties.Name="{Binding Name}" ToolTip="仅加入副本的试装清单"/>
+                                  AutomationProperties.Name="{Binding Name}" ToolTip="加入本次安装预览，确认后才安装"/>
                         <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Cursor="Hand" ToolTip="{Binding Evidence}" Click="OpenChoice"
                                 AutomationProperties.Name="{Binding Name}">
                             <Button.Template>
@@ -132,7 +132,7 @@
                                 <ContentControl Content="试装" ContentTemplate="{StaticResource CopyArt}" MaxHeight="116" HorizontalContentAlignment="Stretch"/>
                             </Border>
                             <StackPanel Margin="17,16,17,17">
-                                <TextBlock x:Name="CardTitle" Text="在副本中试装" FontSize="18" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="CardTitle" Text="补齐工作流依赖" FontSize="18" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="CardNote" Style="{StaticResource Caption}" LineHeight="21" Margin="0,8,0,12"/>
                                 <DockPanel Margin="0,6">
                                     <TextBlock x:Name="ChosenCount" DockPanel.Dock="Right" FontWeight="SemiBold"/>

@@ -30,7 +30,7 @@ public partial class TrialDrawer : UserControl
         Main.Shell.IsEnabled = false;
         Visibility = Visibility.Visible;
         Source.Text = "来源    " + host.CurrentName;
-        Badge.Text = "仅修改副本";
+        Badge.Text = "预览不修改工作区";
         completedId = null;
         cancelled = false;
         Scroll.ScrollToHome();
@@ -63,6 +63,7 @@ public partial class TrialDrawer : UserControl
         Primary.Visibility = Show(primary != "");
         Primary.IsEnabled = true;
         Secondary.Content = secondary;
+        Secondary.Visibility = Visibility.Visible;
         Secondary.IsEnabled = true;
         CloseButton.IsEnabled = state is not (Screen.Resolving or Screen.Installing);
         Warn("");
@@ -180,7 +181,7 @@ public partial class TrialDrawer : UserControl
             if (cancelled) return null;
             if (host.Item is not { } current || current.Current != request.Expected || current.Id != request.Workspace)
                 throw new InvalidDataException("工作区已变化，请重新检查工作流。");
-            plan = data.Result?.Batch ?? throw new InvalidDataException("未收到试装清单。");
+            plan = data.Result?.Batch ?? throw new InvalidDataException("未收到安装清单。");
             reviewed = request;
             DisplayPlan(plan);
             return plan;
@@ -209,11 +210,13 @@ public partial class TrialDrawer : UserControl
     {
         string baseName = host.CurrentName ?? "工作区";
         if (baseName.Length > 47) baseName = baseName[..47];
-        string unique = baseName + " · 试装";
+        string unique = baseName + " · 副本";
         int index = 1;
         while (host.CurrentCatalog.Workspaces.Any(w => string.Equals(w.Name, unique, StringComparison.OrdinalIgnoreCase)))
-            unique = baseName + " · 试装 " + (++index);
-        Panel(Screen.Confirm, "预览变更", "在副本中试装");
+            unique = baseName + " · 副本 " + (++index);
+        Panel(Screen.Confirm, "补齐工作流依赖", "安装到当前工作区");
+        Destination.SelectedIndex = 0;
+        ManageLocal.IsChecked = false;
         NewName.Text = unique;
         PluginGroup.Header = $"插件    +{value.Plugins.Length}";
         PluginGroup.IsExpanded = value.Issues.Length == 0;
@@ -231,23 +234,35 @@ public partial class TrialDrawer : UserControl
         var summary = value.Packages.Where(p => p.Added && p.Owners.Length > 1)
             .Select(p => $"{p.Name} 由 {p.Owners.Length} 个插件共用，仅安装一份。");
         Warnings.Text = string.Join("\n", summary.Concat(value.Warnings).Prepend(pending > 0 ?
-            $"仍有 {pending} 项未纳入本次试装。" : "").Where(x => x.Length > 0));
+            $"仍有 {pending} 项未纳入本次安装。" : "").Where(x => x.Length > 0));
         ValidateName();
     }
 
     private void NameChanged(object sender, TextChangedEventArgs e) { if (screen == Screen.Confirm) ValidateName(); }
+    private void DestinationChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (screen == Screen.Confirm) ValidateName();
+    }
     private void ValidateName()
     {
         if (plan == null || reviewed == null) return;
+        bool current = Destination.SelectedIndex == 0, trial = Destination.SelectedIndex == 2;
+        CopyLabel.Visibility = NewName.Visibility = Show(!current);
+        ManageLocal.Visibility = Show(!trial && reviewed.Choices!.Any(c => c.Local != null));
+        InstallNote.Text = trial ? "将执行插件代码，检查节点注册和选项，不提交生成任务。" :
+            (current ? $"安装到「{host.CurrentName}」。可通过快照恢复。" : "保留原工作区。") +
+            "仅核对依赖，节点和画布待启动验证。";
+        Primary.Content = current ? "安装到当前工作区" : trial ? "试装并启动验证" : "安装到副本";
         var name = NewName.Text.Trim();
         string error = plan.Issues.Length > 0 ? string.Join("\n", plan.Issues) :
-            host.IsServing(reviewed.Workspace!) ? "当前工作区正在运行。请先查看队列，停止服务后再试装。" :
+            host.IsServing(reviewed.Workspace!) ? "请先停止当前工作区的服务。" :
+            current ? "" :
             name.Length == 0 || name is "纯净工作区" or "常用工作区" ? "请为副本填写一个独立的名称。" :
             host.CurrentCatalog.Workspaces.Any(w => w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?
             "工作区名称已使用，请换一个名称。" : "";
         Warn(error);
         Primary.IsEnabled = error == "" && plan.Id.Length > 0;
-        Badge.Text = plan.Issues.Length == 0 ? "仅修改副本" : "暂不能试装";
+        Badge.Text = plan.Issues.Length > 0 ? "暂不能安装" : trial ? "将启动验证" : "不启动服务";
     }
 
     private void RenderPackages(object sender, RoutedEventArgs e)
@@ -261,18 +276,34 @@ public partial class TrialDrawer : UserControl
         if (screen != Screen.Confirm || plan == null || reviewed == null) return;
         ValidateName();
         if (!Primary.IsEnabled || host.Running || host.Checking) return;
-        string name = NewName.Text.Trim();
-        var request = new WorkspaceRequest(host.Library, "trial", Name: name, Workspace: reviewed.Workspace,
-            Expected: reviewed.Expected, Review: plan.Id);
-        Panel(Screen.Installing, "在副本中试装", "", "取消试装");
-        Step.Text = "正在创建副本";
-        Explain.Text = name;
-        Hint.Text = "核验共享环境和私有包后，临时启动 ComfyUI 检查节点、选项和前端扩展。";
+        bool current = Destination.SelectedIndex == 0, trial = Destination.SelectedIndex == 2;
+        string? name = current ? null : NewName.Text.Trim();
+        var request = new WorkspaceRequest(host.Library, current ? "flow-apply" : trial ? "trial" : "flow-copy",
+            Name: name, Workspace: reviewed.Workspace, Expected: reviewed.Expected, Review: plan.Id,
+            ManageLocal: !trial && ManageLocal.IsChecked == true);
+        Panel(Screen.Installing, trial ? "在副本中试装" : "正在补齐工作流依赖", "", "取消安装");
+        Step.Text = current ? "正在保存快照" : "正在创建副本";
+        Explain.Text = name ?? host.CurrentName;
+        Hint.Text = trial ? "核验共享环境和私有包后，临时启动 ComfyUI 检查节点、选项和前端扩展。" :
+            "核验共享环境和私有包，不启动 ComfyUI。";
         host.JobUpdated += Update;
         try
         {
-            bool ok = await host.Apply(request, "试装完成，原工作区保持不变。");
-            var created = host.CurrentCatalog.Workspaces.FirstOrDefault(w => w.Name == name);
+            bool ok = await host.Apply(request, trial ? "试装完成，原工作区保持不变。" : "已安装，待启动验证。");
+            var created = host.CurrentCatalog.Workspaces.FirstOrDefault(w => current ? w.Id == reviewed.Workspace : w.Name == name);
+            if (!trial)
+            {
+                if (!ok || created == null) { Failed(cancelled ? "已取消安装" : "安装未完成", host.LastMessage); return; }
+                completedId = current ? null : created.Id;
+                Panel(Screen.Complete, "已安装，待启动验证", current ? "完成" : "切换到副本", "留在当前工作区");
+                Secondary.Visibility = Show(!current);
+                Succeeded.Text = $"已补齐「{created.Name}」所选依赖。" + (current ? "已保存安装前快照。" : "原工作区保持不变。");
+                Stats.ItemsSource = new Dictionary<string, string> {
+                    ["新增插件"] = $"{plan.Plugins.Length} 个", ["新增私有包"] = $"{plan.Packages.Count(p => p.Added)} 个" };
+                Hint.Text = "未启动 ComfyUI。节点注册、选项与画布效果待验证。";
+                if (reviewed.Workflow!.Pending > 0) Warn($"另有 {reviewed.Workflow.Pending} 项未纳入本次安装。");
+                return;
+            }
             if (!ok || created?.Active.Trial is not { } result)
             {
                 Failed(cancelled ? "已取消试装" : "试装未完成", host.LastMessage);
@@ -297,7 +328,7 @@ public partial class TrialDrawer : UserControl
                 Warn($"本次只验证所选插件。原清单有 {result.Pending} 项未纳入。 " +
                     (result.Missing.Length > 0 ? "仍需核对 " + string.Join("、", result.Missing.Take(12)) : ""));
         }
-        catch (Exception ex) { Failed("试装未完成", ex.Message); }
+        catch (Exception ex) { Failed("安装未完成", ex.Message); }
         finally { host.JobUpdated -= Update; }
     }
 
@@ -306,7 +337,7 @@ public partial class TrialDrawer : UserControl
         Panel(Screen.Failed, title, "", "返回调整");
         Badge.Text = "原工作区未切换";
         Step.Text = "请核对来源和版本";
-        Explain.Text = reviewed != null ? "未启用失败副本。可在下载中心查看任务记录。" : "没有执行安装。";
+        Explain.Text = reviewed != null ? "可在下载中心查看任务记录。" : "没有执行安装。";
         Hint.Text = "";
         Warn(message);
     }
@@ -315,6 +346,7 @@ public partial class TrialDrawer : UserControl
     {
         if (screen == Screen.Details) SaveSource();
         else if (screen == Screen.Confirm) await Install();
+        else if (screen == Screen.Complete && completedId == null) TryClose();
         else if (screen == Screen.Complete) SwitchToCopy();
     }
 

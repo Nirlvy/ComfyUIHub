@@ -229,7 +229,7 @@ def package_files(inv, names):
     return files
 
 
-def selected_packages(inv, plan):
+def selected_packages(inv, plan, ownership=None):
     result = inv.analyze(plan)
     problems = [f'{p["name"]} {p["status"]}' for p in result["packages"]
                 if p["owners"] and p["status"] != "满足已知要求"]
@@ -237,6 +237,8 @@ def selected_packages(inv, plan):
     ambiguous.update(f"{p}　停用插件或独立脚本需人工核对" for p in plan["plugins"] if p.lower().endswith(".py"))
     problems += [note for note in result["notes"] if note not in ambiguous]
     require(not problems, "依赖未通过，未切换。" + " / ".join(problems[:4]))
+    if ownership is not None:
+        ownership.update({p["name"]: sorted(p["owners"]) for p in result["packages"] if p["owners"]})
     return {p["name"]: p["version"] for p in result["packages"] if p["owners"]}
 
 
@@ -437,13 +439,13 @@ def check_module_paths(shared, site):
         seen.update(names)
 
 
-def validate(folder, group, shared, combined):
+def validate(folder, group, shared, combined, ownership=None):
     site = folder / "venv/Lib/site-packages"
     check_module_paths(shared[1:], site)
     require(not any(p.name != "_hub.pth" for p in site.glob("*.pth")), "私有包含启动脚本，需人工核对")
     require(not top_names(site).intersection({"sitecustomize", "usercustomize", "site", "pip"}), "不允许修改解释器启动路径")
     inv = Resolved(folder, group, shared, site)
-    required = selected_packages(inv, combined)
+    required = selected_packages(inv, combined, ownership)
     require(not inv.ambiguous, "私有包与共享包重复")
     require(inv.installed == required, "实际安装与工作区依赖清单不一致")
     return {k: v for k, v in required.items() if k not in group["packages"]}
@@ -871,6 +873,9 @@ def action(req):
             return dict(data, result=dict(snapshotCheck=snapshots.check(store, data, item, prev, req.get("version"))))
         if op == "batch-review":
             return dict(data, result=dict(batch=trials.review(store, data, req)))
+        if op == "removal-review":
+            import removal
+            return dict(data, result=dict(removal=removal.review(store, data, req)))
         if op == "package-review":
             import packages
             return dict(data, result=dict(package=packages.review(store, data, req)))
@@ -947,7 +952,7 @@ def mutate(store, data, req, pending):
         child = store / directory
         child.mkdir(exist_ok=True)
         checked(child)
-    if op in ("install", "create", "clone", "trial", "slim", "snapshot-copy"):
+    if op in ("install", "create", "clone", "trial", "flow-copy", "slim", "snapshot-copy"):
         name = req["name"].strip()
         require(bool(name) and len(name) <= 60, "名称须为 1 至 60 个字符")
         require(name not in ("纯净工作区", "常用工作区"), "请给副本取一个与内置模板不同的名称")
@@ -968,7 +973,7 @@ def mutate(store, data, req, pending):
         if req.get("share"):
             req["plan"] = {}
         op = "create"
-    if op in ("clone", "trial", "slim", "snapshot-copy"):
+    if op in ("clone", "trial", "flow-copy", "slim", "snapshot-copy"):
         source, prev, group, _ = updates.current(store, data, req)
         ws = dict(id=uid(), name=req["name"], current=None, versions=[], legacyAssets={},
                   bindings=source.get("bindings", {}).copy(), locked=source.get("locked", []).copy(),
@@ -1020,6 +1025,7 @@ def mutate(store, data, req, pending):
     else:
         change = updates.approved(store, ws, prev, req) if op == "change" else None
         reasons = {"plugins": "添加插件", "upgrade": "更换私有包", "switch": "切换运行环境",
+                   "flow-apply": "补齐工作流依赖", "removal-apply": "移出并清理依赖",
                    "rollback": "切换历史版本", "restore": "恢复快照", "create": "创建工作区"}
         if op == "package-apply":
             package = packages.approved(store, ws, prev, req)
@@ -1033,7 +1039,7 @@ def mutate(store, data, req, pending):
             require(not issues, " / ".join(issues))
             require((op == "restore" and not req.get("review")) or check["id"] == req.get("review"),
                     "当前状态发生变化，请重新核对恢复差异。")
-        if prev and op not in ("clone", "trial", "slim", "snapshot-copy"):
+        if prev and op not in ("clone", "trial", "flow-copy", "slim", "snapshot-copy"):
             backup = snapshots.save(store, ws, prev, reasons[op] + " 前", skip=change and change["adopt"],
                                     recovery=op in ("restore", "rollback"))
             if op == "restore":
@@ -1056,8 +1062,11 @@ def mutate(store, data, req, pending):
             elif op == "slim":
                 import slim
                 rev = slim.create(store, candidate, source, ws, group, prev, req)
-            elif op == "trial":
-                rev = trials.install(store, candidate, source, ws, group, prev, req)
+            elif op in ("trial", "flow-copy", "flow-apply"):
+                rev = trials.install(store, candidate, ws if op == "flow-apply" else source, ws, group, prev, req)
+            elif op == "removal-apply":
+                import removal
+                rev = removal.apply(store, candidate, ws, group, prev, req)
             elif op == "package-apply":
                 rev = packages.apply(store, candidate, group, prev, package, ws, groups, pending)
             elif op in ("restore", "snapshot-copy"):

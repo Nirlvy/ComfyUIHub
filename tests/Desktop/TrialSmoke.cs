@@ -111,6 +111,7 @@ public partial class MainWindow
         Trial.PluginGroup.IsExpanded = false;
         Trial.PackageGroup.IsExpanded = true;
         await capture("workspace-owners");
+        Trial.Destination.SelectedIndex = 2;
         Trial.NewName.Text = source.Name;
         Require(!Trial.Primary.IsEnabled, "Duplicate name accepted");
         string name = "视频 · 验证副本 " + (before.Count - 2);

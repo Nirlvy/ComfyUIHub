@@ -216,6 +216,11 @@ public partial class MainWindow : FluentWindow
             if (e.Key == Key.Escape) { PackageSheet.Close(); e.Handled = true; }
             return;
         }
+        if (Removal.IsVisible)
+        {
+            if (e.Key == Key.Escape) { Removal.Close(); e.Handled = true; }
+            return;
+        }
         if (Trial.IsVisible)
         {
             if (e.Key == Key.Escape) { Trial.TryClose(); e.Handled = true; }
@@ -419,7 +424,7 @@ public partial class MainWindow : FluentWindow
         {
             Column("插件", "Name", 2.8); Column("来源", "Source", 1.5);
             Column("修订 / 版本", "DisplayVersion", 1.5); Column("依赖声明", "Summary", 2.2);
-            Explanation.Text = "选中插件查看来源、关联仓库或更换版本。也可从注册表搜索和导入本地插件。";
+            Explanation.Text = "选中插件可查看依赖、预览卸载或设置保护。进入版本与来源可管理仓库和版本。";
         }
         else if (current == EntryNav)
         {
@@ -509,6 +514,7 @@ public partial class MainWindow : FluentWindow
     {
         string? key = SelectedKey;
         KeepItem.Visibility = ShowIf(key != null);
+        RemovePlugin.Visibility = ShowIf(key?.StartsWith("plugin:", StringComparison.Ordinal) == true);
         var package = current == PackageNav ? Table.SelectedItem as Package : null;
         ChangeVersion.Visibility = ShowIf(package != null);
         ChangeVersion.IsEnabled = InstallPackage.IsEnabled;
@@ -521,6 +527,12 @@ public partial class MainWindow : FluentWindow
         KeepItem.Content = item.Protected?.Contains(key) == true ? "取消保护" : "标记保护";
         KeepItem.ToolTip = "在此工作区保留该项。保护标记与版本锁定相互独立。";
         KeepItem.IsEnabled = !WorkspaceView.Running && !WorkspaceView.Checking && !WorkspaceView.IsServing(item.Id);
+        RemovePlugin.IsEnabled = KeepItem.IsEnabled;
+    }
+
+    private async void ForgetPlugin(object sender, RoutedEventArgs e)
+    {
+        if (Table.SelectedItem is Plugin p) await Removal.Preview(null, p.Name);
     }
 
     private async void KeepSelected(object sender, RoutedEventArgs e)
@@ -547,6 +559,8 @@ public partial class MainWindow : FluentWindow
                     $"提交　{(p.Revision == "" ? "未知" : p.Revision)}",
                     $"项目声明版本　{(p.Version == "" ? "未知" : p.Version)}　　{p.Summary}",
                     $"当前平台直接要求　{(p.Requires.Length == 0 ? "未读到" : string.Join("、", p.Requires))}" });
+                if (WorkspaceView.Item?.Active.WorkflowOrigins?.GetValueOrDefault(p.Name) is { } origin)
+                    Details.Text = $"由 {origin.File} 补齐，移出时重新检查引用。\n" + Details.Text;
                 break;
             case Package p:
                 DetailTitle.Text = p.Name + "    ·    " + string.Join(" / ", p.Flags);

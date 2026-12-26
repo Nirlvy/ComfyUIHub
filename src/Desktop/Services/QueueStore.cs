@@ -28,6 +28,7 @@ internal sealed class QueueStore(string parent)
     public List<QueueEntry> Entries { get; private set; } = [];
     public static string Now() => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
     public static bool Supports(string action) => action is "install" or "create" or "clone" or "switch"
+        or "flow-apply" or "flow-copy"
         or "plugins" or "change" or "trial" or "restore" or "package-apply" or "core-add" or "plugin-add" or "package-add";
 
     public void Read(Catalog catalog)

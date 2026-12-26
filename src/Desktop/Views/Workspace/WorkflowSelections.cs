@@ -89,8 +89,8 @@ public partial class WorkflowPanel
         Passed.Visibility = complete ? Visibility.Visible : Visibility.Collapsed;
         PassedText.Text = report.Summary;
         bool selectable = wanted.Length > 0 || count > 0;
-        CardTitle.Text = selectable ? "在副本中试装" : report.Available > 0 ? "当前服务" : "核对实际加载";
-        CardNote.Text = selectable ? "原工作区保持不变。验证通过后，再决定是否切换到副本。" :
+        CardTitle.Text = selectable ? "补齐工作流依赖" : report.Available > 0 ? "当前服务" : "核对实际加载";
+        CardNote.Text = selectable ? "预览后安装到当前工作区或副本。默认不启动 ComfyUI。" :
             report.Available > 0 ? "以当前服务返回的节点与支持的选项为准。画布控件请在浏览器确认。" :
             "启动后可核对节点注册、同名节点和实际支持的选项。";
         ChosenLabel.Text = selectable ? "已选插件" : "已找到节点";

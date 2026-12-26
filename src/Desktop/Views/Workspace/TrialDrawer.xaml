@@ -42,7 +42,7 @@
                 <StackPanel Margin="24,0,19,22">
                     <DockPanel x:Name="SourceLine" Margin="0,0,0,14">
                         <Border DockPanel.Dock="Right" CornerRadius="4" Background="#DEF5EC" Padding="8,4" Margin="10,0,0,0">
-                            <TextBlock x:Name="Badge" Text="仅修改副本" FontSize="12" Foreground="#046B59"/>
+                            <TextBlock x:Name="Badge" Text="预览不修改工作区" FontSize="12" Foreground="#046B59"/>
                         </Border>
                         <TextBlock x:Name="Source" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontWeight="SemiBold"/>
                     </DockPanel>
@@ -71,8 +71,18 @@
                         <ui:Button x:Name="Lookup" Content="在插件页查找" Click="Follow" Appearance="Transparent" Foreground="#0067C0" Margin="-8,12,0,0"/>
                     </StackPanel>
                     <StackPanel x:Name="Plan" Visibility="Collapsed">
-                        <TextBlock Text="副本名称" Style="{StaticResource Caption}" Margin="0,0,0,7"/>
-                        <ui:TextBox x:Name="NewName" MaxLength="60" Margin="0,0,0,13" TextChanged="NameChanged" AutomationProperties.Name="试装副本名称"/>
+                        <TextBlock Text="安装方式" Style="{StaticResource Caption}" Margin="0,0,0,7"/>
+                        <ComboBox x:Name="Destination" HorizontalAlignment="Stretch" Margin="0,0,0,6"
+                                  AutomationProperties.Name="安装方式" SelectionChanged="DestinationChanged">
+                            <ComboBoxItem Content="当前工作区 · 先保存快照，不启动"/>
+                            <ComboBoxItem Content="新建副本 · 不启动"/>
+                            <ComboBoxItem Content="新建副本 · 启动临时服务验证"/>
+                        </ComboBox>
+                        <TextBlock x:Name="InstallNote" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="ManageLocal" Content="本次本地插件参与清理预览（不勾选则保护）"
+                                  Margin="0,0,0,8" ToolTip="默认按手动安装保护。勾选后，移出工作流时可预览清理。"/>
+                        <TextBlock x:Name="CopyLabel" Text="副本名称" Style="{StaticResource Caption}" Margin="0,0,0,7"/>
+                        <ui:TextBox x:Name="NewName" MaxLength="60" Margin="0,0,0,13" TextChanged="NameChanged" AutomationProperties.Name="副本名称"/>
                         <Expander x:Name="PluginGroup" Style="{StaticResource Piece}" IsExpanded="True">
                             <ItemsControl x:Name="Plugins">
                                 <ItemsControl.ItemTemplate>
@@ -119,7 +129,7 @@
                         </Expander>
                         <TextBlock x:Name="SizeInfo" Style="{StaticResource Caption}" Margin="0,9,0,5"/>
                         <TextBlock x:Name="Warnings" Style="{StaticResource Caption}" Margin="0,3" LineHeight="21"/>
-                        <TextBlock Style="{StaticResource Caption}" Margin="0,7,0,0" Text="试装会执行所选插件并启动临时服务。请只安装可信来源。"/>
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,7,0,0" Text="请只安装可信来源。启动 ComfyUI 会执行插件代码。"/>
                     </StackPanel>
                     <StackPanel x:Name="ProgressArea">
                         <Border x:Name="Success" Background="#E0F6EE" Padding="13,12" CornerRadius="6">

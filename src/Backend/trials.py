@@ -136,11 +136,13 @@ def review(store, data, request):
 
 
 def install(store, folder, original, destination, group, prev, request):
-    from trial_server import validate
+    trial = request["action"] == "trial"
     plan = updates.load_plan(store, original, prev, request, "trial")
     require(plan["manifest"] == prev["manifest"] and plan["metadata"] == _capture(original),
             "插件锁定、保护或仓库关联发生变化，请重新预览。")
     source = store / "versions" / prev["id"]
+    before = snapshots.preference_state(source)
+    require(before is not None, "无法核对工作流目录。")
     workflow(source, plan["workflow"])
     require(plan["required"] <= shutil.disk_usage(store).free, "当前磁盘空间不足，请清理后重试。")
     bootstrap.session.status("核验共享环境", group["torch"])
@@ -150,6 +152,7 @@ def install(store, folder, original, destination, group, prev, request):
     pins = dict(prev["sources"])
     private = ws.package_plan(prev["plan"])
     protect = set(destination["protected"])
+    origins = dict(prev.get("workflowOrigins", {}))
     for row in plan["choices"]:
         bootstrap.session.checkpoint()
         name, pin = releases.component(row["component"]), row["source"]
@@ -160,8 +163,12 @@ def install(store, folder, original, destination, group, prev, request):
         sources.extract(archive, dest, name.lower().endswith(".py"))
         pins[name] = pin
         private["plugins"].append(name)
-        if pin["kind"] == "手动导入":
+        if pin["kind"] == "手动导入" and (trial or request.get("manageLocal") is not True):
             protect.add("plugin:" + name)
+        else:
+            target = plan["workflow"]
+            origins[name] = dict(file=target["file"], digest=target["digest"], source=pin["digest"],
+                                 nodes=row["nodes"], options=row["options"], canvas=row["canvas"])
     destination["protected"] = sorted(protect)
     private["plugins"].sort()
     if plan["wheels"]:
@@ -169,13 +176,24 @@ def install(store, folder, original, destination, group, prev, request):
             inv = updates.prepared_wheels(Path(tmp) / "packages", shared[0], group["python"], plan["wheels"])
             ws.copy_files(ws.package_files(inv, inv.installed), folder / "venv/Lib/site-packages")
     bootstrap.session.status("验证私有依赖", group["python"])
-    packages = ws.validate(folder, group, shared, ws.merge_plan(group["plan"], private))
+    ownership = {}
+    packages = ws.validate(folder, group, shared, ws.merge_plan(group["plan"], private), ownership)
     expected = {**prev["packages"], **{n: w["version"] for n, w in plan["wheels"].items()}}
     require(expected == packages, "副本包版本与预览不一致。")
     ws.probe(folder, group, shared, packages)
     stamp, size = ws.manifest(folder)
+    for name in origins:
+        origins[name] = dict(origins[name], packages=sorted(k for k in packages if name in ownership[k]))
+    rev.pop("trial", None)
     rev.update(plan=private, sources=pins, packages=packages, manifest=stamp, privateBytes=size,
+               workflowOrigins=origins,
                reason="试装 " + str(len(plan["choices"])) + " 个插件")
+    if not trial:
+        require(before == snapshots.preference_state(source) == snapshots.preference_state(folder)
+                and ws.matches_revision(source, prev), "安装期间工作区文件已变化，请重新检查。")
+        rev["reason"] = f"补齐 {len(plan['choices'])} 个插件 · 已安装，待启动验证"
+        return rev
+    from trial_server import validate
     result = validate(folder, group, plan)
     workflow(folder, plan["workflow"])
     workflow(source, plan["workflow"])

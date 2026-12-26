@@ -281,11 +281,17 @@ public partial class WorkflowPanel : UserControl
         Feedback($"已导入 {names.Length - errors.Count} 个工作流。" + string.Join("  ", errors.Take(3)));
     }
 
-    private void Remove(object sender, RoutedEventArgs e)
+    private async void Remove(object sender, RoutedEventArgs e) => await ReviewRemoval();
+
+    internal async Task ReviewRemoval()
     {
         if (!Editable || Grid.SelectedItem is not Row row) return;
-        if (MessageBox.Show(Window.GetWindow(this), $"将「{row.Name}」移到当前工作区的「已移除」目录？可以重新导入。",
-            "移出工作区", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+        await Owner.Removal.Preview(row.Name.Replace('\\', '/'), null);
+    }
+
+    internal void MoveOnly(string file)
+    {
+        if (!Editable || Grid.SelectedItem is not Row row || row.Name.Replace('\\', '/') != file) return;
         try
         {
             string folder = new WorkspaceFiles(host!.Library, selected!).Folder("已移除的工作流");

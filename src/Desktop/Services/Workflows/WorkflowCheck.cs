@@ -200,7 +200,7 @@ internal static class WorkflowCheck
         return string.Join("   ·   ", types.Take(6)) + (types.Length > 6 ? $" 等 {types.Length} 种节点" : "");
     }
 
-    private static string? Candidate(WorkflowOption option) =>
+    internal static string? Candidate(WorkflowOption option) =>
         option is { Field: "scheduler", Value: "beta57" } ? "RES4LYF" : null;
 
     internal static string? Provider(WorkflowNode node, bool canvas)
@@ -218,7 +218,7 @@ internal static class WorkflowCheck
             "KSamplerSelect" or "BasicScheduler" or "CLIPTextEncode" or "VAEDecode" or "CheckpointLoaderSimple" or
             "SaveAudioMP3" or "SaveAudioOpus" or "PreviewAudio" or "SaveWEBM" or "EmptyImage" or "ImageInvert" or
             "SaveAudio" or "SaveVideo" or "SaveAnimatedPNG" or "SaveAnimatedWEBP" or
-            "ResolutionSelector" or "SeedNode" or "ModelAttentionBackend" or "ModelSamplingAuraFlow" => Core,
+            "LoraLoaderModelOnly" or "ResolutionSelector" or "SeedNode" or "ModelAttentionBackend" or "ModelSamplingAuraFlow" => Core,
             _ => null
         };
     }

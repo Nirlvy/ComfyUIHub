@@ -13,7 +13,7 @@ public sealed record WorkspaceRequest(string Parent, string Action, string? Name
     string? Component = null, string? Repo = null, string? Ref = null, string? Local = null,
     string? Review = null, bool? Locked = null, string? Job = null, string? Template = null,
     string? Note = null, BatchChoice[]? Choices = null, WorkflowTarget? Workflow = null, string? Artifact = null,
-    WorkflowScope? Scope = null);
+    WorkflowScope? Scope = null, bool ManageLocal = false);
 public sealed record NetworkSettings(string Mode, string Proxy, string? Task = null,
     string[]? PypiMirrors = null, string[]? TorchMirrors = null);
 public sealed record Transfer(string Stage, string Item, string Source, long Offset, long Size,
@@ -32,7 +32,7 @@ public sealed record Revision(string Id, string Group, string Path, PlanOptions 
     string Created, long PrivateBytes, string Manifest, Dictionary<string, SourcePin> Sources, string? Reason,
     TrialResult? Trial = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RevisionId = null,
-    Dictionary<string, string>? Requested = null)
+    Dictionary<string, string>? Requested = null, Dictionary<string, WorkflowOrigin>? WorkflowOrigins = null)
 {
     [JsonIgnore] public string Declaration => RevisionId ?? Id;
     public string Label => $"{Created}   {Reason?.Replace("切换基础组", "切换运行环境") ?? "历史版本"}";
@@ -114,9 +114,11 @@ public sealed record RepositoryItem(string Kind, string Key, string Name, string
     [JsonIgnore] public string References => $"{History.Length} / {Snapshots.Length}";
 }
 public sealed record RepositoryInfo(RepositoryItem[] Items, int Pending);
+public sealed record WorkflowOrigin(string File, string Digest, string[] Packages);
+public sealed record RemovalReview(string Id, string[] Plugins, string[] Packages, string[] Retained);
 public sealed record QueryResult(ReleaseOption[]? Options, string? Warning, MatchInfo[]? Matches,
     ChangeReview? Review, CacheInfo? Cache, BatchReview? Batch = null, SnapshotCheck? SnapshotCheck = null,
-    PackageReview? Package = null, RepositoryInfo? Repository = null);
+    PackageReview? Package = null, RepositoryInfo? Repository = null, RemovalReview? Removal = null);
 public sealed record Catalog(RuntimeGroup[] Groups, WorkspaceItem[] Workspaces,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] QueryResult? Result = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Receipts = null,

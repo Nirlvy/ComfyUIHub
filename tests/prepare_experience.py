@@ -11,8 +11,8 @@ import catalog
 from workspace import action, checked, DATA_NAME
 
 mode = sys.argv[1:] or ["local-experience"]
-if mode not in (["local-experience"], ["home-resume"], ["home-review"], ["install-test"], ["install-review"]):
-    raise SystemExit("Expected local-experience, home-resume, home-review, install-test or install-review")
+if mode not in (["local-experience"], ["home-resume"], ["home-review"], ["install-test"], ["install-review"], ["workflow-deps"]):
+    raise SystemExit("Expected local-experience, home-resume, home-review, install-test, install-review or workflow-deps")
 parent = root / "build/checks" / mode[0]
 source = checked((root / "测试样本/CPU-多工作区" if mode == ["local-experience"] else
                   root / "build/checks/local-experience") / DATA_NAME)

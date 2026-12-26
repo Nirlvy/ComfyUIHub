@@ -42,6 +42,11 @@ def requirement(value):
 def annotate(rev, previous, group):
     """Carry forward only matching artifact identities, never a reference to a mutable directory."""
     previous = previous or {}
+    # A changed or manually reinstalled source must not inherit removal permission.
+    origins = rev.get("workflowOrigins", previous.get("workflowOrigins", {}))
+    if origins:
+        rev["workflowOrigins"] = {k: v for k, v in origins.items()
+                                  if k in rev["plan"]["plugins"] and rev["sources"][k].get("digest") == v["source"]}
     installed = {**group["packages"], **rev["packages"]}
     ids = {k: v for k, v in previous.get("wheelIds", {}).items()
            if k in rev["packages"] and previous["packages"].get(k) == rev["packages"][k]}

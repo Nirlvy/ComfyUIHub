@@ -143,6 +143,7 @@ public partial class WorkspacePage
             "core-add" => "下载本体",
             "package-add" => "下载包",
             "trial" => "副本试装",
+            "flow-apply" or "flow-copy" => "补齐工作流依赖",
             "restore" => "恢复快照",
             "create" or "clone" => "创建工作区",
             _ => "下载任务"
@@ -163,6 +164,8 @@ public partial class WorkspacePage
             "create" => ($"新建工作区  ·  {r.Name}", $"{group}   ·   插件 {plugins}"),
             "clone" => ($"复制工作区  ·  {r.Name}", $"来自 {workspace}，独立的插件、依赖和工作流"),
             "trial" => ($"副本试装  ·  {r.Name}", $"来自 {workspace}，安装后启动临时服务验证节点和选项"),
+            "flow-apply" => ($"补齐工作流依赖  ·  {workspace}", "先保存快照，安装后待启动验证"),
+            "flow-copy" => ($"补齐工作流依赖  ·  {r.Name}", $"来自 {workspace}，副本安装后待启动验证"),
             "restore" => ($"恢复快照  ·  {workspace}", r.Name ?? "恢复为独立的新版本"),
             "plugins" => ($"安装插件  ·  {workspace}", plugins),
             "package-apply" => ($"Python 包  ·  {workspace}", r.Name ?? "应用已确认的包变更"),

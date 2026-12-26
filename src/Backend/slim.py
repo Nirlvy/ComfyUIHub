@@ -33,13 +33,14 @@ def check_scope(item, folder, scope):
     return set(selected)
 
 
-def verify_omissions(folder, scope, chosen, types, aliases):
-    """Independent veto. Scan raw references including bypassed and nested definitions."""
+def raw_references(folder, scope, chosen, options=()):
+    """Read each remaining document once, including bypassed and unused definitions."""
     def unique(pairs):
         result = dict(pairs)
         require(len(result) == len(pairs), "工作流含重复字段，请保留全部插件。")
         return result
 
+    types, aliases, values = set(), set(), set()
     total = 0
     for path, file in snapshots.preferences(folder).items():
         if not path.startswith(PREFIX) or path[len(PREFIX):] not in chosen:
@@ -55,6 +56,8 @@ def verify_omissions(folder, scope, chosen, types, aliases):
         found = False
         while pending:
             value = pending.pop()
+            if isinstance(value, str) and value in options:
+                values.add(value)
             if isinstance(value, list):
                 pending.extend(value)
             if not isinstance(value, dict):
@@ -64,12 +67,20 @@ def verify_omissions(folder, scope, chosen, types, aliases):
                 key = value.get(field)
                 if isinstance(key, str):
                     found = True
-                    require(key not in types, f"工作流仍引用 {key}，不能省略对应插件。")
+                    types.add(key)
             for field in ("cnr_id", "aux_id"):
                 ref = value.get(field)
                 if isinstance(ref, str):
-                    require(ref.casefold() not in aliases, "工作流仍引用该插件来源，请保留。")
+                    aliases.add(ref.casefold())
         require(found, "工作流节点不明确，请保留全部插件。")
+    return types, aliases, values
+
+
+def verify_omissions(folder, scope, chosen, types, aliases):
+    used, sources, _ = raw_references(folder, scope, chosen)
+    for key in types & used:
+        raise ValueError(f"工作流仍引用 {key}，不能省略对应插件。")
+    require(not sources & aliases, "工作流仍引用该插件来源，请保留。")
 
 
 def create(store, folder, source, copy, group, previous, req):
