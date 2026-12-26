@@ -107,6 +107,8 @@ if ($Test) {
     if ($LASTEXITCODE) { throw 'Workflow batch checks failed' }
     & .tools/analysis/python.exe -I -B -X utf8 tests/verify_resources.py
     if ($LASTEXITCODE) { throw 'Shared repository and isolation checks failed' }
+    & .tools/analysis/python.exe -I -B -X utf8 tests/verify_workflow_index.py
+    if ($LASTEXITCODE) { throw 'Workflow index and slim copy checks failed' }
     & .tools/analysis/python.exe -I -B -X utf8 tests/verify_inventory.py "$dist/ComfyUI.Hub.exe"
     if ($LASTEXITCODE) { throw 'Inventory checks failed' }
 }

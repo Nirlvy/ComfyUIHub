@@ -19,11 +19,13 @@ internal static class WorkflowFile
     internal static JsonDocument Open(byte[] content)
     {
         var doc = JsonDocument.Parse(content.AsMemory(content.AsSpan().StartsWith("\uFEFF"u8) ? 3 : 0),
-            new JsonDocumentOptions { MaxDepth = 256 });
+            new JsonDocumentOptions { MaxDepth = 256, AllowDuplicateProperties = false });
         var root = doc.RootElement;
         if (root.ValueKind == JsonValueKind.Object &&
             (root.Get("nodes").ValueKind == JsonValueKind.Array ||
-             root.EnumerateObject().Any(x => x.Value.Get("class_type").Text() != null))) return doc;
+             root.EnumerateObject().Any(x => x.Value.Get("class_type").Text() != null) ||
+             root.Get("prompt").ValueKind == JsonValueKind.Object &&
+             root.Get("prompt").EnumerateObject().Any(x => x.Value.Get("class_type").Text() != null))) return doc;
         doc.Dispose();
         throw new InvalidDataException("没有找到工作流节点或 API 节点。");
     }
@@ -31,7 +33,7 @@ internal static class WorkflowFile
 
 internal sealed record WorkflowOption(string Field, string? Value, bool External);
 internal sealed record WorkflowNode(string Key, string Type, string? Package, string? Repository,
-    bool Skipped, WorkflowOption[] Options)
+    bool Skipped, WorkflowOption[] Options, string? Version = null)
 {
     internal string Location => "#" + Key.Replace("/", " › #");
 }
@@ -57,8 +59,18 @@ internal sealed class WorkflowGraph
         using var doc = WorkflowFile.Open(content);
         var graph = new WorkflowGraph(token);
         var root = doc.RootElement;
+        if (root.Get("prompt").ValueKind == JsonValueKind.Object &&
+            root.Get("prompt").EnumerateObject().Any(x => x.Value.Get("class_type").Text() != null))
+        {
+            if (root.Get("nodes").ValueKind == JsonValueKind.Array ||
+                root.EnumerateObject().Any(x => x.Value.Get("class_type").Text() != null))
+                throw new InvalidDataException("文件包含多份工作流，请分别导出。");
+            root = root.Get("prompt");
+        }
         if (root.Get("nodes").ValueKind == JsonValueKind.Array)
         {
+            if (root.EnumerateObject().Any(x => x.Value.Get("class_type").Text() != null))
+                throw new InvalidDataException("画布与 API 工作流混在同一个文件，请分别导出。");
             graph.Collect(root, 0);
             graph.Visit(root, "", false, []);
         }
@@ -116,7 +128,8 @@ internal sealed class WorkflowGraph
         var used = new HashSet<string>();
         var next = new Stack<string>(Nodes.Where(n => !n.Skipped &&
             (runtime?.Find(n.Type)?.Output ?? n.Type is "SaveImage" or "PreviewImage" or "SaveAnimatedWEBP"
-                or "SaveAnimatedPNG" or "SaveVideo" or "SaveAudio" or "VHS_VideoCombine" or "PixaromaSaveVideo"))
+                or "SaveAnimatedPNG" or "SaveVideo" or "SaveAudio" or "SaveAudioMP3" or "SaveAudioOpus"
+                or "PreviewAudio" or "SaveWEBM" or "VHS_VideoCombine" or "PixaromaSaveVideo"))
             .Select(n => n.Key));
         while (next.TryPop(out var key))
             if (used.Add(key) && upstream.TryGetValue(key, out var inputs))
@@ -131,7 +144,11 @@ internal sealed class WorkflowGraph
         foreach (var entry in root.EnumerateObject())
         {
             var node = entry.Value;
-            if (node.Get("class_type").ValueKind == JsonValueKind.Undefined) continue;
+            if (node.Get("class_type").ValueKind == JsonValueKind.Undefined)
+            {
+                if (entry.Name is "extra_data" or "client_id" or "prompt_id") continue;
+                throw new InvalidDataException("API 工作流含缺少 class_type 的条目。");
+            }
             CountNode();
             var type = Name(node.Get("class_type"));
             var key = entry.Name;
@@ -145,9 +162,10 @@ internal sealed class WorkflowGraph
                     if (link.ValueKind == JsonValueKind.Array && link.GetArrayLength() == 2 &&
                         link[0].Id() is { } from && link[1].Index() >= 0) Connect(key, from);
                 }
-            Nodes.Add(new(key, type, null, null, false, Selector.For(type)
+            var meta = node.Get("_meta");
+            Nodes.Add(new(key, type, SafeLabel(meta.Get("cnr_id")), SafeLabel(meta.Get("aux_id"), true), false, Selector.For(type)
                 .Where(s => inputs.Get(s.Field).ValueKind != JsonValueKind.Undefined)
-                .Select(s => new WorkflowOption(s.Field, Choice(inputs.Get(s.Field)), false)).ToArray()));
+                .Select(s => new WorkflowOption(s.Field, Choice(inputs.Get(s.Field)), false)).ToArray(), SafeLabel(meta.Get("ver"))));
         }
     }
 
@@ -233,7 +251,7 @@ internal sealed class WorkflowGraph
 
             var props = node.Get("properties");
             Nodes.Add(new(key, type, SafeLabel(props.Get("cnr_id")), SafeLabel(props.Get("aux_id"), true),
-                skipped, Selector.For(type).Select(s => Option(type, node, s, exposed)).ToArray()));
+                skipped, Selector.For(type).Select(s => Option(type, node, s, exposed)).ToArray(), SafeLabel(props.Get("ver"))));
         }
 
         string entry = graph.Get("inputNode").Get("id").Id() ?? "-10";

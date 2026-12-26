@@ -48,6 +48,7 @@ with tempfile.TemporaryDirectory(dir=checks, prefix="离线 解压 ") as directo
     for file in ("analysis/workspace.py", "analysis/bootstrap.py", "analysis/wheels.json",
                  "analysis/catalog.py", "analysis/resources.py", "analysis/packages.py",
                  "analysis/transactions.py", "analysis/archive_io.py",
+                 "analysis/slim.py", "analysis/node_index.py",
                  "analysis/downloads.py", "analysis/releases.py", "analysis/updates.py", "analysis/inventory.py",
                  "analysis/snapshots.py", "analysis/sources.py", "analysis/trials.py", "analysis/trial_server.py",
                  "runtime/python.zip", "runtime/python312.zip", "runtime/core.zip",

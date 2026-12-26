@@ -51,7 +51,7 @@ internal static class WorkflowCheck
     internal static WorkflowReport Analyze(WorkflowGraph graph, WorkspaceItem workspace, NodeRegistry? live,
         Plugin[]? inventory = null)
     {
-        var sources = Installed(workspace, inventory);
+        var sources = new WorkflowProviders(workspace, inventory);
         var path = graph.Trace(live);
         var findings = new List<WorkflowFinding>();
         var inactive = new List<WorkflowFinding>();
@@ -65,10 +65,10 @@ internal static class WorkflowCheck
         foreach (var node in graph.Nodes)
         {
             if (node.Type is "Note" or "MarkdownNote" or "Reroute" or "PrimitiveNode") continue;
-            bool canvas = node.Type is "Fast Groups Bypasser (rgthree)" or "Fast Groups Muter (rgthree)";
-            var provider = Provider(node, canvas);
-            string? component = sources.GetValueOrDefault(provider ?? "") ??
-                sources.GetValueOrDefault(node.Repository ?? "");
+            var match = sources.Resolve(node);
+            var canvas = match.Canvas;
+            string? component = match.Name;
+            var provider = match.Hint ?? component;
             var use = new Use(node, provider, component, path.Contains(node.Key), canvas);
             if (node.Skipped) { pending.Add(use); continue; }
             if (Guid.TryParse(node.Type, out _))
@@ -77,6 +77,13 @@ internal static class WorkflowCheck
                 continue;
             }
             var schema = live?.Find(node.Type);
+            if (match.Issue != null)
+            {
+                string actual = schema == null ? "" : $"  ·  本次注册 {schema.Module ?? "模块未知"}";
+                findings.Add(new(WorkflowArea.Unknown, node.Type, match.Issue,
+                    node.Location + "  " + string.Join("、", match.Candidates) + actual));
+                if (schema == null) continue;
+            }
             if (canvas)
             {
                 if (component == null) pending.Add(use);
@@ -95,11 +102,13 @@ internal static class WorkflowCheck
                     string actual = module["custom_nodes.".Length..].Split('.')[0];
                     if (!provided.TryGetValue(actual, out var types)) provided[actual] = types = [];
                     types.Add(node.Type);
-                    if (provider != null && !actual.Equals(component ?? provider, StringComparison.OrdinalIgnoreCase) &&
+                    if (match.Issue == null && provider != null && !actual.Equals(component ?? provider, StringComparison.OrdinalIgnoreCase) &&
                         !actual.Equals(node.Repository?.Split('/').Last(), StringComparison.OrdinalIgnoreCase))
                         findings.Add(new(WorkflowArea.Unknown, node.Type, $"工作流标注 {provider}，实际由 {actual} 提供。",
-                            node.Location + "  请核对同名节点。", Component: sources.GetValueOrDefault(actual)));
+                            node.Location + "  请核对同名节点。", Component: sources.Unique(actual)));
                 }
+                else if (schema.Module != null && provider != null && provider != Core && match.Issue == null)
+                    findings.Add(new(WorkflowArea.Unknown, node.Type, $"工作流标注 {provider}，本次模块 {schema.Module}。", node.Location));
             }
             else if (live != null || (provider != Core && component == null)) pending.Add(use);
             else offline.Add(component ?? "ComfyUI");
@@ -161,7 +170,7 @@ internal static class WorkflowCheck
         {
             var (node, option, unsupported) = group.First();
             string? candidate = Candidate(option);
-            string? component = sources.GetValueOrDefault(candidate ?? "");
+            string? component = sources.Unique(candidate);
             string reason = option.Value == null ? "动态输入或控件位置不明确，请在画布中核对。" :
                 unsupported ? "当前服务没有这个选项。" :
                 live == null ? "启动这个工作区后可核对该选项。" : "服务未给出可核对的选项列表。";
@@ -191,7 +200,7 @@ internal static class WorkflowCheck
     private static string? Candidate(WorkflowOption option) =>
         option is { Field: "scheduler", Value: "beta57" } ? "RES4LYF" : null;
 
-    private static string? Provider(WorkflowNode node, bool canvas)
+    internal static string? Provider(WorkflowNode node, bool canvas)
     {
         if (canvas) return Frontend;
         if (node.Package != null) return node.Package.Equals(Core, StringComparison.OrdinalIgnoreCase) ? Core : node.Package;
@@ -203,27 +212,11 @@ internal static class WorkflowCheck
             "ComfyUI-PerfectVideoResolution" => "ComfyUI-PerfectVideoResolution",
             "QwenVL_Unified" => "ComfyUI-QwenVL-Mod",
             "SaveImage" or "PreviewImage" or "EmptyLatentImage" or "KSampler" or "KSamplerAdvanced" or
-                "KSamplerSelect" or "BasicScheduler" or "CLIPTextEncode" or "VAEDecode" or "CheckpointLoaderSimple" => Core,
+            "KSamplerSelect" or "BasicScheduler" or "CLIPTextEncode" or "VAEDecode" or "CheckpointLoaderSimple" or
+            "SaveAudioMP3" or "SaveAudioOpus" or "PreviewAudio" or "SaveWEBM" or "EmptyImage" or "ImageInvert" or
+            "SaveAudio" or "SaveVideo" or "SaveAnimatedPNG" or "SaveAnimatedWEBP" => Core,
             _ => null
         };
     }
 
-    private static Dictionary<string, string> Installed(WorkspaceItem workspace, Plugin[]? inventory)
-    {
-        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, pin) in workspace.Active.Sources)
-        {
-            if (name == "ComfyUI") continue;
-            names[name] = name;
-            foreach (var repo in new[] { pin.Repo, workspace.Bindings?.GetValueOrDefault(name) })
-                if (!string.IsNullOrWhiteSpace(repo))
-                {
-                    names.TryAdd(repo, name);
-                    names.TryAdd(repo.Split('/').Last(), name);
-                }
-        }
-        foreach (var plugin in inventory ?? [])
-            if (plugin.Enabled) names.TryAdd(plugin.Name, plugin.Name);
-        return names;
-    }
 }

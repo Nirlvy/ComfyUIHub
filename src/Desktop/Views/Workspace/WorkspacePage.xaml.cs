@@ -246,7 +246,7 @@ public partial class WorkspacePage : UserControl
             catalog = result;
             ReadError = null;
             Workspaces.ItemsSource = result.Workspaces;
-            Workspaces.SelectedItem = request.Action is "install" or "create" or "clone" ?
+            Workspaces.SelectedItem = request.Action is "install" or "create" or "clone" or "slim" ?
                 result.Workspaces.FirstOrDefault(w => string.Equals(w.Name, request.Name, StringComparison.OrdinalIgnoreCase)) :
                 result.Workspaces.FirstOrDefault(w => w.Id == (request.Action == "trial" ? oldSpace : request.Workspace ?? oldSpace)) ??
                 result.Workspaces.FirstOrDefault();
@@ -255,7 +255,7 @@ public partial class WorkspacePage : UserControl
             if (transfer) EndJob(true);
             if (request.Action == "bind" && Owner is MainWindow window) window.InvalidateWorkspace(CurrentPath, true);
             Message(request.Action == "list" || transfer ? "" : success);
-            if (request.Action is "install" or "create" or "clone" && Item != null)
+            if (request.Action is "install" or "create" or "clone" or "slim" && Item != null)
             {
                 try
                 {

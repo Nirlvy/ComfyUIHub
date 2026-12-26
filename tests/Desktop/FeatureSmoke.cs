@@ -217,9 +217,16 @@ public partial class MainWindow
             Close();
             return;
         }
+        if (mode == "workflow-index")
+        {
+            await WorkflowIndexSmoke(Capture);
+            Close();
+            return;
+        }
         if (mode is "workflow-check" or "workflows" or "workflows-installed")
         {
             WorkflowChecks();
+            WorkflowIndexChecks();
             if (mode == "workflows") await WorkflowSmoke(Capture);
             if (mode == "workflows-installed") await InstalledWorkflowSmoke(Capture);
             Close();

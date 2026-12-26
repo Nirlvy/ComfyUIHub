@@ -57,6 +57,7 @@
     <DockPanel LastChildFill="True">
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,17">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                <ui:Button x:Name="IndexButton" Content="工作区分析" Click="ToggleIndex" Margin="0,0,8,0"/>
                 <ui:Button Content="导入" Icon="{ui:SymbolIcon DocumentAdd20}" Click="Import" x:Name="ImportButton" Margin="0,0,8,0"/>
                 <ui:Button Content="重新检查" Icon="{ui:SymbolIcon ArrowClockwise20}" Click="Reload" Margin="0,0,5,0" ToolTip="刷新文件和当前工作流 (F5)"/>
                 <ui:Button Icon="{ui:SymbolIcon MoreHorizontal20}" Padding="8,6" Appearance="Transparent" Click="More" AutomationProperties.Name="工作流文件操作">
@@ -84,6 +85,7 @@
         <TextBlock x:Name="Warning" DockPanel.Dock="Top" Foreground="#9A5300" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,9" Visibility="Collapsed"/>
         <ProgressBar x:Name="Progress" DockPanel.Dock="Top" Height="3" IsIndeterminate="True" Visibility="Collapsed"/>
         <Grid>
+          <Grid x:Name="SingleFile">
             <Border x:Name="Empty" Style="{StaticResource Surface}">
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="14">
                     <ContentControl Content="工作流" ContentTemplate="{StaticResource FileArt}" Width="62" Height="70" HorizontalAlignment="Center"/>
@@ -153,6 +155,46 @@
                     </Border>
                 </Grid>
             </ScrollViewer>
+          </Grid>
+          <ScrollViewer x:Name="IndexView" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,6,8">
+                <Border Style="{StaticResource Surface}" Padding="18,14">
+                    <StackPanel>
+                        <TextBlock x:Name="IndexTitle" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="IndexStatus" Margin="0,6,0,0" Foreground="#50627A" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="LiveStatus" TextWrapping="Wrap" Margin="0,5,0,0" Foreground="#075F98"/>
+                    </StackPanel>
+                </Border>
+                <StackPanel x:Name="IndexBody" Visibility="Collapsed">
+                    <Border Style="{StaticResource Surface}" Margin="0,10,0,0" Padding="18,14">
+                        <StackPanel>
+                            <TextBlock Text="选择工作流，比较工作区" FontWeight="SemiBold" FontSize="15"/>
+                            <TextBlock Text="勾选范围用于静态比较和创建副本，原工作区的维护建议始终统计全部文件。" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,6"/>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="134"><StackPanel x:Name="FileSelection"/></ScrollViewer>
+                            <TextBlock x:Name="Ranking" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="#174C78"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Surface}" Margin="0,10,0,0" Padding="18,14">
+                        <StackPanel>
+                            <TextBlock Text="工作区维护建议" FontWeight="SemiBold" FontSize="15"/>
+                            <TextBlock x:Name="AdviceText" TextWrapping="Wrap" Margin="0,8,0,6"/>
+                            <Expander Header="节点来源和 Python 依赖" HorizontalContentAlignment="Stretch">
+                                <TextBlock x:Name="References" Margin="12" TextWrapping="Wrap"/>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Surface}" Padding="18,14" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock Text="创建精简副本" FontSize="15" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="CopySummary" TextWrapping="Wrap" Margin="0,6,0,6"/>
+                            <StackPanel x:Name="OmitPlugins"/>
+                            <TextBlock x:Name="CopyStatus" TextWrapping="Wrap" Margin="0,6,0,8" Foreground="#8D4A00"/>
+                            <ui:Button x:Name="SlimButton" Content="另建工作区…" Appearance="Primary" Click="MakeSlim"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
         </Grid>
     </DockPanel>
 </UserControl>

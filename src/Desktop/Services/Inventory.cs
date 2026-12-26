@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace Hub;
 
 public record Plugin(string Name, string Kind, bool Enabled, string Version, string Revision, string Repository,
-    string[] Declarations, string[] Requires)
+    string[] Declarations, string[] Requires, string[]? NodeTypes = null, string? KeepReason = null)
 {
     public string DisplayVersion => Revision.Length >= 10 ? Revision[..10] : Version.Length > 0 ? Version : "未知";
     public string Source => Enabled ? Kind : $"{Kind} · 已停用";

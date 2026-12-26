@@ -940,7 +940,7 @@ def mutate(store, data, req, pending):
         child = store / directory
         child.mkdir(exist_ok=True)
         checked(child)
-    if op in ("install", "create", "clone", "trial"):
+    if op in ("install", "create", "clone", "trial", "slim"):
         name = req["name"].strip()
         require(bool(name) and len(name) <= 60, "名称须为 1 至 60 个字符")
         require(name not in ("纯净工作区", "常用工作区"), "请给副本取一个与内置模板不同的名称")
@@ -959,7 +959,7 @@ def mutate(store, data, req, pending):
         if req.get("share"):
             req["plan"] = {}
         op = "create"
-    if op in ("clone", "trial"):
+    if op in ("clone", "trial", "slim"):
         source, prev, group, _ = updates.current(store, data, req)
         ws = dict(id=uid(), name=req["name"], current=None, versions=[], legacyAssets={},
                   bindings=source.get("bindings", {}).copy(), locked=source.get("locked", []).copy(),
@@ -1021,7 +1021,7 @@ def mutate(store, data, req, pending):
             check = snapshots.check(store, data, ws, prev, req.get("version"))
             require(not check["issues"], " / ".join(check["issues"]))
             require(not req.get("review") or check["id"] == req["review"], "当前状态发生变化，请重新核对恢复差异。")
-        if prev and op not in ("clone", "trial"):
+        if prev and op not in ("clone", "trial", "slim"):
             snapshots.save(store, ws, prev, reasons[op] + " 前", skip=change and change["adopt"],
                            recovery=op in ("restore", "rollback"))
         reusable = updates.reusable_combination(store, ws, groups, prev, change) if change else None
@@ -1039,6 +1039,9 @@ def mutate(store, data, req, pending):
             candidate = pending.allocate("versions")
             if op == "clone":
                 rev = duplicate(store, candidate, group, prev)
+            elif op == "slim":
+                import slim
+                rev = slim.create(store, candidate, source, ws, group, prev, req)
             elif op == "trial":
                 rev = trials.install(store, candidate, source, ws, group, prev, req)
             elif op == "package-apply":

@@ -70,6 +70,7 @@ public partial class WorkflowPanel : UserControl
 
     internal void Leave()
     {
+        CloseIndex();
         evaluating?.Cancel();
         registry = null;
         currentEndpoint = null;
@@ -85,6 +86,8 @@ public partial class WorkflowPanel : UserControl
 
     internal void UpdateButtons()
     {
+        IndexButton.IsEnabled = selected != null && host is { Running: false, Checking: false };
+        SlimButton.IsEnabled = CanCopySelection;
         ImportButton.IsEnabled = Editable;
         RemoveButton.IsEnabled = Editable && Grid.SelectedItem is Row;
         Findings.IsEnabled = Inactive.IsEnabled = host is { Running: false, Checking: false };
@@ -98,6 +101,7 @@ public partial class WorkflowPanel : UserControl
 
     private void CheckSelected()
     {
+        CloseIndex();
         UpdateButtons();
         evaluating?.Cancel();
         Report = null;
@@ -190,7 +194,7 @@ public partial class WorkflowPanel : UserControl
         Headline.ToolTip = report.Summary;
         Numbers.Text = $"{report.Total} 个节点   ·   {report.Subgraphs} 个子图   ·   {report.Skipped} 个已旁路   ·   {Mode.Text}";
         Numbers.ToolTip = Numbers.Text + (live ? $"  ·  已注册 {report.MatchedTypes} 种  ·  核对了 {report.CheckedOptions} 个选项" : "");
-        Scope.Text = (live ? "仅检查节点和部分选项。" : "启动此工作区后可核对实际注册的节点和选项。") + "模型请自行选择。";
+        Scope.Text = (live ? "本次服务已核对注册和部分选项，尚未验证出图。" : "静态建议，尚未核对服务注册。") + "模型请自行选择。";
         if (report.CanvasControls > 0) Scope.Text += $" {report.CanvasControls} 个画布控件请在浏览器确认。";
         if (!report.HasOutput && report.Total > 0) warning += " 未识别输出节点，无法确认执行路径。";
         Warning.Text = warning?.Trim() ?? "";

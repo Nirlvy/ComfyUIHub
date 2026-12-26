@@ -1,0 +1,180 @@
+"""No downloads or external workspaces. Build a small synthetic managed catalog for WPF and CLI checks."""
+from pathlib import Path
+import hashlib
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "src/Backend"))
+import bootstrap
+import catalog
+import downloads
+import node_index
+import releases
+import snapshots
+import workspace as ws
+
+
+def fixture(parent):
+    store = parent / ws.DATA_NAME
+    store.mkdir(parents=True)
+    bootstrap.session = downloads.Downloads(store)
+    group = dict(id=ws.uid(), name="CPU 合成", python="3.13.17", torch="2.9.1+cpu", source="ComfyUI 0.41.0",
+                 packages={"torch": "2.9.1+cpu"}, plan=ws.package_plan({}), device="cpu", sharedBytes=0,
+                 addonsBytes=0)
+    for kind in ("python", "torch", "common"):
+        layer = store / kind / "synthetic"
+        layer.mkdir(parents=True)
+        (layer / "fixture.txt").write_text(kind)
+        if kind == "torch":
+            meta = layer / "torch-2.9.1.dist-info"
+            meta.mkdir()
+            (meta / "METADATA").write_text("Name: torch\nVersion: 2.9.1+cpu\n")
+        key = ws.fingerprint(ws.tree(layer))[0]
+        layer.rename(layer.with_name(key))
+        group[kind + "Id"] = key
+
+    def make_space(name, plugin_types):
+        folder = store / "versions" / ws.uid()
+        core = folder / "ComfyUI"
+        (folder / "venv/Lib/site-packages").mkdir(parents=True)
+        (folder / "venv/pyvenv.cfg").write_text("version = 3.13.17\n")
+        (core / "custom_nodes").mkdir(parents=True)
+        (core / "main.py").write_text("raise RuntimeError('test data must not run')")
+        (core / "requirements.txt").write_text("torch\n")
+        (core / "comfyui_version.py").write_text('__version__ = "0.41.0"')
+        pins = {"ComfyUI": releases.pin("ComfyUI")}
+        for plugin, key in plugin_types.items():
+            p = core / "custom_nodes" / plugin
+            p.mkdir()
+            (p / "__init__.py").write_text(f'raise RuntimeError("never execute")\nNODE_CLASS_MAPPINGS = {{"{key}": Widget}}\n')
+            (p / "requirements.txt").write_text("torch\n")
+            pins[plugin] = dict(repo="test/" + plugin, kind="GitHub", label="v1", digest=ws.fingerprint(ws.tree(p))[0], commit="a"*40)
+        work = core / "user/default/workflows"
+        (work / "video").mkdir(parents=True)
+        (work / "video/a.json").write_text('{"nodes":[{"id":2,"type":"Painter"},{"id":4,"type":"SaveImage"}]}')
+        (work / "a.json").write_text('{"1":{"class_type":"Painter","inputs":{}},"2":{"class_type":"SaveImage","inputs":{"images":["1",0]}}}')
+        stamp, size = ws.manifest(folder)
+        v = dict(id=folder.name, group=group["id"], path=str(folder), plan=ws.package_plan(dict(plugins=list(plugin_types))),
+                 sources=pins, manifest=stamp, privateBytes=size, created="2026-01-01 10:10:10", packages={})
+        return dict(id=ws.uid(), name=name, current=v["id"], versions=[v], protected=[], bindings={}, locked=[], legacyAssets={})
+    a = make_space("插画", {"Brush": "Painter", "Cinema": "Film"})
+    b = make_space("视频", {"Brush": "Painter", "Other": "Painter"})
+    data = dict(groups=[group], workspaces=[a, b])
+    db = sqlite3.connect(store / "catalog.sqlite")
+    with db:
+        db.execute("CREATE TABLE catalog (id INTEGER PRIMARY KEY,body TEXT NOT NULL)")
+        db.execute("INSERT INTO catalog VALUES (1,?)", (json.dumps(catalog.compact(data)),))
+    db.close()
+    return data
+
+
+class IndexTests(unittest.TestCase):
+    def setUp(self):
+        (root / "build/checks").mkdir(parents=True, exist_ok=True)
+        temp = tempfile.TemporaryDirectory(dir=root / "build/checks")
+        self.addCleanup(temp.cleanup)
+        self.parent = Path(temp.name).resolve()
+        self.store = self.parent / ws.DATA_NAME
+        self.data = fixture(self.parent)
+        self.a, self.b = self.data["workspaces"]
+        self.folder = self.store / "versions" / self.a["current"]
+        self.files = self.folder / "ComfyUI/user/default/workflows"
+        self.request = dict(parent=str(self.parent), workspace=self.a["id"], expected=self.a["current"])
+        self.scope = dict(locked=[], protected=[], bindings={}, selected=["a.json"], candidates=["Cinema"],
+                          files={p.relative_to(self.files).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                                 for p in self.files.rglob("*.json")})
+
+    def run_copy(self):
+        return ws.action(dict(self.request, action="slim", name="独立精简", scope=self.scope, plan=dict(plugins=["Cinema"])))
+
+    def unchanged(self):
+        self.assertEqual(len(ws.action(dict(parent=str(self.parent), action="list"))["workspaces"]), 2)
+        self.assertEqual(len(list((self.store / "versions").iterdir())), 2)
+
+    def test_copy(self):
+        with patch.object(ws, "probe", side_effect=AssertionError("runtime must not start")):
+            result = self.run_copy()
+        self.assertEqual(result["workspaces"][:2], self.data["workspaces"])
+        new = result["workspaces"][2]["versions"][0]
+        self.assertEqual(new["omittedPlugins"], ["Cinema"])
+        self.assertEqual(set(new["sources"]), {"ComfyUI", "Brush"})
+        target = Path(new["path"])
+        self.assertEqual(new["manifest"], ws.manifest(target)[0])
+        self.assertEqual(len(list(target.rglob("a.json"))), 1)
+        self.assertEqual(len(list(self.files.rglob("a.json"))), 2)
+        self.assertFalse((target / "ComfyUI/custom_nodes/Cinema").exists())
+        self.assertFalse((target / "ComfyUI/main.py").samefile(self.folder / "ComfyUI/main.py"))
+        self.assertEqual(new["packages"], self.a["versions"][0]["packages"])
+        self.assertEqual(ws.action(dict(parent=str(self.parent), action="list"))["workspaces"][2]["current"], new["id"])
+
+    def test_static(self):
+        p = self.folder / "ComfyUI/custom_nodes/Brush"
+        self.assertEqual(node_index.declarations(p, [1024, 9]), (["Painter"], ""))
+        for code in ["NODE_CLASS_MAPPINGS = make()", "NODE_CLASS_MAPPINGS={'A':C, **others}",
+                     "NODE_CLASS_MAPPINGS={'A':C}\nWEB_DIRECTORY='js'", "NODE_CLASS_MAPPINGS={'A':C}\nNODE_CLASS_MAPPINGS.update(other)",
+                     "async def comfy_entrypoint(): pass", "broken syntax"]:
+            (p / "__init__.py").write_text(code)
+            self.assertTrue(node_index.declarations(p, [1024, 9])[1])
+
+    def test_omission_veto(self):
+        self.scope["candidates"] = []
+        with self.assertRaisesRegex(ValueError, "候选范围"):
+            self.run_copy()
+        self.scope["candidates"] = ["Cinema"]
+        for value in [
+            '{"prompt":{"1":{"class_type":"Film"}}}',
+            '{"nodes":[{"type":"Film","mode":4}]}',
+            '{"nodes":[],"definitions":{"subgraphs":[{"nodes":[{"type":"Film"}]}]}}',
+            '{"nodes":[{"type":"X","properties":{"aux_id":"test/Cinema"}}]}',
+            '{"nodes":[{"type":"Film","type":"X"}]}'
+        ]:
+            (self.files / "a.json").write_bytes(value.encode())
+            self.scope["files"]["a.json"] = hashlib.sha256(value.encode()).hexdigest()
+            with self.assertRaisesRegex(ValueError, "仍引用|重复字段"):
+                self.run_copy()
+            self.unchanged()
+
+    def test_stale(self):
+        for key, change in [("locked", ["Cinema"]), ("protected", ["plugin:Cinema"]), ("bindings", {"Brush":"x/test"})]:
+            self.scope[key] = change
+            with self.assertRaisesRegex(ValueError, "绑定"):
+                self.run_copy()
+            self.scope[key] = self.a[key]
+        p = self.files / "video/a.json"
+        st = p.stat()
+        p.write_text(p.read_text().replace("Painter","Changed"))
+        os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+        with self.assertRaisesRegex(ValueError, "内容已改变"):
+            self.run_copy()
+        self.unchanged()
+
+    def test_concurrent_edit(self):
+        original = ws.copy_files
+        def race(*args):
+            original(*args)
+            (self.files / "new.json").write_text("{}")
+        with patch.object(ws, "copy_files", race), self.assertRaisesRegex(ValueError, "内容已改变"):
+            self.run_copy()
+        self.unchanged()
+
+    def test_protected(self):
+        ws.action(dict(self.request, action="protect", component="plugin:Cinema", locked=True))
+        self.scope["protected"] = ["plugin:Cinema"]
+        with self.assertRaisesRegex(ValueError, "保护"):
+            self.run_copy()
+        self.unchanged()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--fixture"]:
+        parent = root / "build/checks/workflow-ui-08"
+        parent.mkdir(parents=True, exist_ok=False)
+        fixture(parent)
+    else:
+        unittest.main()

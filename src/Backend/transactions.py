@@ -17,7 +17,7 @@ READ = frozenset(("list", "verify", "cache", "snapshot-check", "resources"))
 PREVIEW = frozenset(("search", "releases", "review", "batch-review", "package-review", "core-list"))
 MAINTENANCE = frozenset(("clear-cache", "recover", "prune"))
 NEW = frozenset(("install", "create", "core-add", "plugin-add", "plugin-import", "package-add"))
-WORKSPACE = frozenset(("clone", "plugins", "upgrade", "switch", "rollback", "trial", "snapshot",
+WORKSPACE = frozenset(("clone", "slim", "plugins", "upgrade", "switch", "rollback", "trial", "snapshot",
                        "restore", "bind", "lock", "protect", "change", "package-apply"))
 ALL = READ | PREVIEW | MAINTENANCE | NEW | WORKSPACE
 ID = re.compile(r"[0-9a-f]{32}")

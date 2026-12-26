@@ -386,6 +386,9 @@ def main():
     else:
         inventory = Inventory(root, request["python"])
     result = inventory.analyze(request.get("plan"))
+    if request.get("plan") is None and (root / "venv").is_dir():
+        import node_index
+        node_index.collect(inventory.core / "custom_nodes", result["plugins"])
     sys.stdout.buffer.write(json.dumps(dict(protocol=1, python=inventory.py, **result), ensure_ascii=False).encode("utf-8") + b"\n")
 
 

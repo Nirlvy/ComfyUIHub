@@ -12,7 +12,8 @@ public sealed record WorkspaceRequest(string Parent, string Action, string? Name
     string? Python = null, string? Torch = null, NetworkSettings? Network = null,
     string? Component = null, string? Repo = null, string? Ref = null, string? Local = null,
     string? Review = null, bool? Locked = null, string? Job = null, string? Template = null,
-    string? Note = null, BatchChoice[]? Choices = null, WorkflowTarget? Workflow = null, string? Artifact = null);
+    string? Note = null, BatchChoice[]? Choices = null, WorkflowTarget? Workflow = null, string? Artifact = null,
+    WorkflowScope? Scope = null);
 public sealed record NetworkSettings(string Mode, string Proxy, string? Task = null,
     string[]? PypiMirrors = null, string[]? TorchMirrors = null);
 public sealed record Transfer(string Stage, string Item, string Source, long Offset, long Size,

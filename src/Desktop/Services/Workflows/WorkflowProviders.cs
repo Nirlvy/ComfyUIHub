@@ -1,0 +1,77 @@
+namespace Hub;
+
+// The workflow's labels are hints, never executable input or proof of registration.
+internal sealed class WorkflowProviders
+{
+    private readonly Dictionary<string, HashSet<string>> aliases = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, HashSet<string>> types = new(StringComparer.Ordinal);
+    private readonly WorkspaceItem space;
+
+    internal WorkflowProviders(WorkspaceItem space, Plugin[]? plugins)
+    {
+        this.space = space;
+        Alias("comfy-core", "ComfyUI");
+        foreach (var (name, pin) in space.Active.Sources)
+        {
+            Alias(name, name);
+            foreach (string? repo in new[] { pin.Repo, space.Bindings?.GetValueOrDefault(name) })
+                if (!string.IsNullOrWhiteSpace(repo))
+                {
+                    Alias(repo, name);
+                    Alias(repo.Split('/').Last(), name);
+                }
+        }
+        foreach (var plugin in plugins ?? [])
+        {
+            if (!plugin.Enabled) continue;
+            Alias(plugin.Name, plugin.Name);
+            foreach (var type in plugin.NodeTypes ?? [])
+            {
+                if (!types.TryGetValue(type, out var names)) types[type] = names = [];
+                names.Add(plugin.Name);
+            }
+        }
+    }
+
+    private void Alias(string key, string name)
+    {
+        if (!aliases.TryGetValue(key, out var set)) aliases[key] = set = [];
+        set.Add(name);
+    }
+
+    internal string? Unique(string? alias) =>
+        aliases.GetValueOrDefault(alias ?? "") is { Count: 1 } names ? names.Single() : null;
+
+    internal sealed record Match(string? Hint, string[] Candidates, string? Issue, bool Canvas)
+    {
+        internal string? Name => Candidates.Length == 1 ? Candidates[0] : null;
+    }
+
+    internal Match Resolve(WorkflowNode node)
+    {
+        bool canvas = node.Type is "Fast Groups Bypasser (rgthree)" or "Fast Groups Muter (rgthree)";
+        string? hint = WorkflowCheck.Provider(node, canvas);
+        var names = new HashSet<string>(types.GetValueOrDefault(node.Type) ?? []);
+        string? issue = null;
+        if (node.Repository != null)
+        {
+            if (aliases.TryGetValue(node.Repository, out var exact)) names.UnionWith(exact);
+            else issue = $"未匹配到仓库 {node.Repository}";
+            if (node.Package != null && aliases.TryGetValue(node.Package, out var declared)) names.UnionWith(declared);
+        }
+        else if (hint != null)
+        {
+            if (aliases.TryGetValue(hint, out var declared)) names.UnionWith(declared);
+            else if (names.Count > 0) issue = $"声明来源 {hint} 与静态映射不一致";
+        }
+        if (names.Count > 1) issue = "同名节点有多个候选，需核对来源";
+        else if (names.Count == 1 && node.Version is { } v)
+        {
+            var pin = space.Active.Sources.GetValueOrDefault(names.Single());
+            if (pin == null || !(pin.Label.TrimStart('v') == v.TrimStart('v') ||
+                (v.Length >= 7 && pin.Commit.StartsWith(v, StringComparison.OrdinalIgnoreCase))))
+                issue ??= $"文件标注版本 {v}，当前 {pin?.Label ?? "未知"}，待核对";
+        }
+        return new(hint, names.Order().ToArray(), issue, canvas);
+    }
+}

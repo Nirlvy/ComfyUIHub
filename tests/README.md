@@ -2,6 +2,18 @@
 
 在 Windows x64 上打开 PowerShell 7。除非另有说明，以下命令都在仓库根目录运行。测试目录 `build/checks` 与用户安装目录分开，完整安装的临时工作区可能占用数 GiB。
 
+## 合成工作区回归
+
+在 Debug 构建后运行以下检查。首次运行用 `--fixture` 创建合成库，重复运行跳过该行。该命令拒绝覆盖已有目录。WPF 测试只操作 `build/checks/workflow-ui-08`，不启动插件或连接模型库。
+
+```powershell
+.\.tools\analysis\python.exe -I -B -X utf8 tests/verify_workflow_index.py -v
+.\.tools\analysis\python.exe -I -B -X utf8 tests/verify_workflow_index.py --fixture
+$hub = '.\build\bin\Debug\net10.0-windows\win-x64\ComfyUI.Hub.exe'
+& $hub --smoke-features workflow-check
+& $hub --smoke-features workflow-index
+```
+
 ## 提交前检查
 
 ```powershell
