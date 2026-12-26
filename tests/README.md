@@ -23,6 +23,36 @@ Invoke-HubUiCheck local-experience
 
 若已有 Node.js、Playwright 和 Microsoft Edge，可用 `Invoke-HubUiCheck local-browser` 替代最后一组。确保 Node 可解析 `require("playwright")`。这个可选检查把首次请求的地址交给临时无头 Edge，重启后刷新原标签，原端口被占用时在同一标签访问新地址。每一步都检查页面地址、画布可见性和标签数。测试不调用 Windows 默认浏览器关联，不使用个人浏览器配置。
 
+## 首页与工作流的手动试用
+
+先按上一节准备 CPU 测试样本和 Debug 程序。已有 `local-experience` 时，仅在目标目录尚不存在时运行以下准备命令。测试使用独立的 `build/checks/home-review`，该目录的「日常创作」含两份内置节点样例。选择 `home-resume` 可另建两套空白区，从网页手动保存样例。两个模式都只从测试库复制干净的运行层。
+
+```powershell
+.\.tools\analysis\python.exe -I -B -X utf8 tests/prepare_experience.py home-review
+./tests/try_home.ps1 -Step boot
+./tests/try_home.ps1 -Step '查看需求|2'
+./tests/try_home.ps1 -Step home
+```
+
+每次操作输出真实窗口截图的位置。测试入口用工作区名切换卡片，以按钮文字触发「查看需求」「刷新」「返回首页」「打开 ComfyUI」等，`|2` 表示同名按钮中的第二个。可选 `wide`、`narrow`、`screen`、`up`、`down`、`all`、`running`。在当前区手动给出 `start`，跳过确认框，以离线 CPU 预设启动并关闭自动外开。回到首页点「打开 ComfyUI」，测试将地址交给临时 Edge，避免干扰个人浏览器。
+
+```powershell
+./tests/try_home.ps1 -Step start
+./tests/try_home.ps1 -Step 返回首页
+./tests/try_home.ps1 -Step '打开 ComfyUI'
+./tests/try_home.ps1 -Surface browser -Step boot
+./tests/try_home.ps1 -Surface browser -Step open
+```
+
+浏览器入口需 Node 可加载 Playwright，且已安装 Edge。浏览器用 `-Surface browser`，在每张截图上找控件后，逐步给出 `-Step 'click X Y'`、`'key Escape'`、`'type 文件名'` 或 `screen`。若要从空白区验证保存，先用 `'file Harbor'` 或 `'file Citrus'` 经 Ctrl+O 选择测试 JSON，然后通过 Ctrl+S 分别保存为 `Harbor/Swatch` 和 `Citrus/Swatch`。回到首页核对两个目录，再从网页左栏 Workflows 打开指定文件。确认画布无误后由测试者单独点 Run。脚本不提交生成，页面响应中有任务 ID 时会一并输出。
+
+| 样例 | 画布名称 | 输出 |
+| --- | --- | --- |
+| Harbor/Swatch.json | 海蓝 · Harbor | Hub_Harbor，96×64，#167CC0 |
+| Citrus/Swatch.json | 柑橘 · Citrus | Hub_Citrus，64×96，#FF9833 |
+
+完成后依次给出浏览器 `exit`、桌面 `stop` 和桌面 `exit`。再用桌面 `boot` 可查看工作区和阅读记录是否延续。使用空白区时各命令都加 `-Mode home-resume`。测试输出留在对应临时库的 `workspaces` 内，截图位于 `build/screenshots`。
+
 ## 合成工作区回归
 
 在 Debug 构建后运行以下检查。首次运行用 `--fixture` 创建合成库，重复运行跳过该行。该命令拒绝覆盖已有目录。WPF 测试只操作 `build/checks/workflow-ui-08`，不启动插件或连接模型库。

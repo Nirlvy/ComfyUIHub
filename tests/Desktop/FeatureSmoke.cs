@@ -211,6 +211,12 @@ public partial class MainWindow
             await Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             SaveFrame((FrameworkElement)Content, file);
         }
+        if (mode is "home-resume" or "home-review")
+        {
+            await ResumeTrial(mode, Capture);
+            Close();
+            return;
+        }
         if (mode is "trial" or "trial-view")
         {
             await TrialSmoke(Capture, mode == "trial");

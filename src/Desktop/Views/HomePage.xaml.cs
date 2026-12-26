@@ -15,9 +15,10 @@ public partial class HomePage : UserControl
     internal LaunchProfile SelectedProfile => Profile.SelectedItem as LaunchProfile ?? LaunchProfile.Defaults[0];
 
     internal sealed record WorkspaceCard(WorkspaceItem Space, string Detail, string Status, string Action,
-        bool Enabled, bool Selected, bool Online, bool Problem, string Hint)
+        bool Enabled, bool Selected, bool Online, bool Problem, string Hint, bool LastOpened)
     {
-        public string Accessible => $"{Space.Name}，{Status}，{Action}";
+        public string Accessible => $"{Space.Name}，{Status}，{(LastOpened ? BrowserLabel + "，" : "")}{Action}";
+        public string BrowserLabel => LastOpened ? "上次打开网页" : "";
         public string Background => Selected ? "#F2F8FF" : "#FFFFFF";
         public string Border => Selected ? "#96C5F3" : "#DBE5EE";
         public string Tint => Online ? "#D9F5E7" : Problem ? "#FFF0D9" : "#E8F0FA";
@@ -120,11 +121,16 @@ public partial class HomePage : UserControl
             (settings.Browser ? "自动打开浏览器" : "手动打开浏览器") + "    ·    " +
             "注意力后端 " + LaunchProfile.AttentionOptions[SelectedProfile.Attention];
         var cards = Host.CurrentCatalog.Workspaces.Select(w => CardFor(w, busy, otherCore))
-            .Where(c => StatusFilter.SelectedIndex != 1 || c.Online).ToArray();
+            .Where(c => StatusFilter.SelectedIndex != 1 || c.Online)
+            .OrderByDescending(c => c.Online).ThenByDescending(c => c.LastOpened).ToArray();
         WorkspaceCount.Text = $"我的工作区   {cards.Length}";
-        LaunchPane.Visibility = RecentPane.Visibility = cards.Any(c => c.Selected) ? Visibility.Visible : Visibility.Collapsed;
-        NoService.Visibility = cards.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool selectedVisible = cards.Any(c => c.Selected);
+        LaunchPane.Visibility = RecentPane.Visibility = selectedVisible ? Visibility.Visible : Visibility.Collapsed;
+        NoService.Visibility = selectedVisible ? Visibility.Collapsed : Visibility.Visible;
+        NoService.Text = cards.Length == 0 ? "暂无已就绪的工作区。选择「全部工作区」可查看启动进度。" :
+            $"点上方「{cards[0].Space.Name}」的名称，查看该工作区的最近工作流。";
         if (Cards.ItemsSource is not WorkspaceCard[] old || !cards.SequenceEqual(old)) Cards.ItemsSource = cards;
+        ShowRecentGuide(item);
         if (CommandPane.IsExpanded) UpdatePreview();
     }
 
@@ -143,11 +149,11 @@ public partial class HomePage : UserControl
         string status = own ? run.Phase : failure != "" ? "启动异常" : issue != null ? "需检查" : "未启动";
         string action = online ? "打开 ComfyUI" : own ? run.CanCancel ? "取消启动" : "正在停止" :
             blocked ? "其他服务占用" : preview ? "预览切换" : failure != "" || issue != null ? "查看原因" : "启动 ComfyUI";
-        string detail = $"ComfyUI {space.Active.Sources["ComfyUI"].Label}   ·   Python {group.Python}   ·   PyTorch {group.Torch}" +
-            $"   ·   选择 {LaunchDiagnostics.Selection(group)}" + (own ? $"   ·   实测 {run.ActualDevice}" : "");
+        string detail = $"ComfyUI {space.Active.Sources["ComfyUI"].Label}  ·  Python {group.Python}  ·  PyTorch {group.Torch}" +
+            $"  ·  选择 {LaunchDiagnostics.Selection(group)}" + (own ? $"  ·  实测 {run.ActualDevice}" : "");
         string hint = failure != "" ? failure : issue ?? (own ? run.Reconnect : "");
         return new(space, detail, status, action, own ? online || run.CanCancel : !blocked && !busy,
-            selected, online, failure != "" || issue != null, hint);
+            selected, online, failure != "" || issue != null, hint, Host.Recents.BrowserWorkspace == space.Id);
     }
 
     private void PreviewExpanded(object sender, RoutedEventArgs e) => UpdatePreview();
@@ -179,8 +185,6 @@ public partial class HomePage : UserControl
     {
         if (((FrameworkElement)sender).DataContext is not WorkspaceCard card) return;
         Host.SelectWorkspace(card.Space.Id);
-        LaunchPane.BringIntoView();
-        Work.Focus();
     }
 
     private void ChooseWorkspace(object sender, SelectionChangedEventArgs e)

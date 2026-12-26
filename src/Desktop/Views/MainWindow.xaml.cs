@@ -25,6 +25,7 @@ public partial class MainWindow : FluentWindow
         InitializeComponent();
         Table.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(model.Items)) { Source = model });
         Run.Updated += RuntimeChanged;
+        Activated += (_, _) => { if (Home.IsVisible) Home.ReloadRecent(); };
         HomeNav.IsChecked = true;
         Closed += (_, _) => { active?.Cancel(); Flows.Leave(); Backups.Leave(); };
         Closing += (_, e) =>
@@ -118,7 +119,7 @@ public partial class MainWindow : FluentWindow
     internal void OpenWorkflow(string path)
     {
         GoTo(WorkflowNav);
-        Flows.Read(WorkspaceView, path);
+        Flows.Read(WorkspaceView, path, explicitOpen: true);
     }
     private void ShowWorkflows(object sender, RoutedEventArgs e) => OpenWorkflows();
 
@@ -222,6 +223,7 @@ public partial class MainWindow : FluentWindow
         }
         if (e.Key == Key.F5 && current == SnapshotNav) { Backups.Recheck(); e.Handled = true; return; }
         if (e.Key == Key.F5 && current == WorkflowNav) { Flows.Read(WorkspaceView); e.Handled = true; return; }
+        if (e.Key == Key.F5 && Home.IsVisible) Home.ReloadRecent();
         if (e.Key == Key.F5 && last != null && active == null) await Scan(last);
         if (e.Key == Key.Escape && active != null) active.Cancel();
         if (Keyboard.Modifiers != ModifierKeys.Control) return;

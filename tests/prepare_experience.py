@@ -10,8 +10,12 @@ sys.path.insert(0, str(root / "src/Backend"))
 import catalog
 from workspace import action, checked, DATA_NAME
 
-parent = root / "build/checks/local-experience"
-source = checked(root / "测试样本/CPU-多工作区" / DATA_NAME)
+mode = sys.argv[1:] or ["local-experience"]
+if mode not in (["local-experience"], ["home-resume"], ["home-review"]):
+    raise SystemExit("Expected local-experience, home-resume or home-review")
+parent = root / "build/checks" / mode[0]
+source = checked((root / "测试样本/CPU-多工作区" if mode == ["local-experience"] else
+                  root / "build/checks/local-experience") / DATA_NAME)
 uri = (source / "catalog.sqlite").as_uri() + "?mode=ro&immutable=1"
 db = sqlite3.connect(uri, uri=True)
 try:
@@ -39,4 +43,8 @@ finally:
 for title in ["日常创作", "离线测试"]:
     result = action(dict(parent=str(parent), action="create", group=group["id"], name=title, plan={}))
     assert set(result["workspaces"][-1]["versions"][0]["sources"]) == {"ComfyUI"}
+    if mode == ["home-review"] and title == "日常创作":
+        revision = result["workspaces"][-1]["current"]
+        folder = checked(store / "versions" / revision / "ComfyUI") / "user/default/workflows"
+        shutil.copytree(root / "tests/fixtures/resume", folder, dirs_exist_ok=True)
     print(title, group["python"], group["torch"], flush=True)

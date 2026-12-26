@@ -39,7 +39,7 @@ public partial class WorkflowPanel : UserControl
     private bool Editable => host != null && selected != null && host.Item?.Current == selected.Current &&
         !host.Running && !host.Checking && !host.IsServing(selected.Id);
 
-    internal void Read(WorkspacePage source, string? prefer = null)
+    internal void Read(WorkspacePage source, string? prefer = null, bool explicitOpen = false)
     {
         if (selected?.Current == source.Item?.Current && Grid.SelectedItem is Row previous) prefer ??= previous.Path;
         Leave();
@@ -65,7 +65,7 @@ public partial class WorkflowPanel : UserControl
         }
         catch (Exception ex) { Feedback("无法读取工作流目录。" + ex.Message); }
         finally { refreshing = false; }
-        CheckSelected();
+        CheckSelected(explicitOpen && Grid.SelectedItem is Row picked && picked.Path == prefer);
     }
 
     internal void Leave()
@@ -96,10 +96,10 @@ public partial class WorkflowPanel : UserControl
 
     private void Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (!refreshing) CheckSelected();
+        if (!refreshing) CheckSelected(true);
     }
 
-    private void CheckSelected()
+    private void CheckSelected(bool explicitOpen = false)
     {
         CloseIndex();
         UpdateButtons();
@@ -122,10 +122,10 @@ public partial class WorkflowPanel : UserControl
         EmptyHelp.Text = endpoint == null ? "正在读取节点和子图…" : "正在核对当前服务的节点和选项…";
         Progress.Visibility = Visibility.Visible;
         evaluating = new CancellationTokenSource();
-        Checking = Inspect(row, selected, endpoint, evaluating);
+        Checking = Inspect(row, selected, endpoint, evaluating, explicitOpen);
     }
 
-    private async Task Inspect(Row row, WorkspaceItem workspace, Uri? endpoint, CancellationTokenSource request)
+    private async Task Inspect(Row row, WorkspaceItem workspace, Uri? endpoint, CancellationTokenSource request, bool explicitOpen)
     {
         var token = request.Token;
         try
@@ -167,6 +167,8 @@ public partial class WorkflowPanel : UserControl
             Report = report;
             SetSelections(graph, report, workspace, row, digest);
             Present(report, warning);
+            if (explicitOpen && IsVisible && ReferenceEquals(Grid.SelectedItem, row))
+                host.Recents.ViewedDetails(workspace.Id, row.Name);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)

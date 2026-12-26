@@ -451,6 +451,8 @@ public partial class RunPanel : UserControl
             }
             OpenExternal(address);
             opened[item.Id] = boundPort;
+            host?.Recents.OpenedBrowser(item.Id);
+            Updated?.Invoke();
         }
         catch (Exception ex)
         {

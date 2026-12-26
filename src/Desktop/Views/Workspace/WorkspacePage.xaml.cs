@@ -20,6 +20,7 @@ public partial class WorkspacePage : UserControl
     internal string? CurrentName => Item?.Name;
     internal Catalog CurrentCatalog => catalog;
     internal string Library => parent!;
+    internal ResumeHistory Recents { get; private set; } = new();
     internal bool Previewing { get; set; }
     internal bool Checking => VersionPage.Busy || Previewing;
     internal string LastMessage => State.Text;
@@ -47,6 +48,7 @@ public partial class WorkspacePage : UserControl
         if (parent == null || fixture != null)
         {
             parent = fixture ?? AppRoot;
+            Recents = new(parent);
             Settings.Load(parent);
             if (hardware == null && !detecting) Detection = Detect();
             await Load();
@@ -229,7 +231,7 @@ public partial class WorkspacePage : UserControl
             Message("此工作区正在运行，请先停止服务再更改文件或版本。", true);
             return false;
         }
-        var oldSpace = Item?.Id ?? Settings.Saved.Workspace;
+        var oldSpace = Item?.Id ?? Recents.BrowserWorkspace ?? Settings.Saved.Workspace;
         Running = true;
         var transfer = QueueStore.Supports(request.Action);
         Commands.IsEnabled = InstallBar.IsEnabled = transfer;
