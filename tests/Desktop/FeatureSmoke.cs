@@ -217,6 +217,12 @@ public partial class MainWindow
             Close();
             return;
         }
+        if (mode == "snapshot-copy")
+        {
+            await SnapshotCopySmoke(Capture);
+            Close();
+            return;
+        }
         if (mode == "workflow-index")
         {
             await WorkflowIndexSmoke(Capture);

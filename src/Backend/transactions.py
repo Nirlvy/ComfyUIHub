@@ -18,7 +18,7 @@ PREVIEW = frozenset(("search", "releases", "review", "batch-review", "package-re
 MAINTENANCE = frozenset(("clear-cache", "recover", "prune"))
 NEW = frozenset(("install", "create", "core-add", "plugin-add", "plugin-import", "package-add"))
 WORKSPACE = frozenset(("clone", "slim", "plugins", "upgrade", "switch", "rollback", "trial", "snapshot",
-                       "restore", "bind", "lock", "protect", "change", "package-apply"))
+                       "restore", "snapshot-copy", "bind", "lock", "protect", "change", "package-apply"))
 ALL = READ | PREVIEW | MAINTENANCE | NEW | WORKSPACE
 ID = re.compile(r"[0-9a-f]{32}")
 LAYER = re.compile(r"[0-9a-f]{64}")

@@ -15,7 +15,7 @@ public partial class SnapshotPanel : UserControl
     internal SnapshotCheck? Review { get; private set; }
     internal Task Checking { get; private set; } = Task.CompletedTask;
     private bool CanWrite => host != null && bound != null && !host.Running && !host.Checking && !applying &&
-        bound.Current == host.Item?.Current && !host.IsServing(bound.Id);
+        bound.Id == host.Item?.Id && bound.Current == host.Item.Current && !host.IsServing(bound.Id);
     private static Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     public SnapshotPanel() => InitializeComponent();
 
@@ -27,18 +27,51 @@ public partial class SnapshotPanel : UserControl
             bool same = bound?.Id == page.Item?.Id;
             string? previous = same ? Selected?.Id : null;
             bound = page.Item;
-            if (!same) Message.Visibility = Composer.Visibility = Visibility.Collapsed;
-            var records = bound?.Snapshots ?? [];
-            Count.Text = records.Length.ToString();
-            Empty.Visibility = Show(records.Length == 0);
-            ContentArea.Visibility = Show(records.Length > 0);
-            loading = true;
-            List.ItemsSource = records;
-            List.SelectedItem = records.FirstOrDefault(r => r.Id == previous) ?? records.FirstOrDefault();
-            loading = false;
-            Recheck();
+            if (!same)
+            {
+                Message.Visibility = Composer.Visibility = Visibility.Collapsed;
+                SetFilter(bound?.Snapshots is { Length: > 0 } all && all.All(x => !x.Manual) ? 1 : 0);
+            }
+            else Filter(previous);
         }
         Controls();
+    }
+
+    private void FilterChanged(object sender, RoutedEventArgs e)
+    {
+        if (bound != null && !loading) Filter(Selected?.Id);
+    }
+
+    private void ResetFilter(object sender, RoutedEventArgs e) => SetFilter(2);
+
+    private void SetFilter(int kind)
+    {
+        loading = true;
+        KindFilter.SelectedIndex = kind;
+        Search.Text = "";
+        loading = false;
+        Filter(null);
+    }
+
+    private void Filter(string? previous)
+    {
+        var all = bound?.Snapshots ?? [];
+        var query = Search.Text.Trim();
+        var records = all.Where(r => (KindFilter.SelectedIndex == 2 || r.Manual == (KindFilter.SelectedIndex == 0))
+            && $"{r.Title}\n{r.Note}\n{r.Created}\n{r.Id}".Contains(query, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(r => r.Created, StringComparer.Ordinal).ToArray();
+        Count.Text = $"{records.Length} / {all.Length}";
+        Filters.Visibility = Show(all.Length != 0);
+        Empty.Visibility = Show(records.Length == 0);
+        EmptyTitle.Text = all.Length == 0 ? "还没有快照" : "没有匹配的记录";
+        EmptyHelp.Text = all.Length == 0 ? "调整插件或运行环境前，可以先保存当前组合、界面设置和工作流。" :
+            "可切换手动与自动记录，或清除筛选查看全部快照。";
+        ContentArea.Visibility = Show(records.Length > 0);
+        loading = true;
+        List.ItemsSource = records;
+        List.SelectedItem = records.FirstOrDefault(r => r.Id == previous) ?? records.FirstOrDefault();
+        loading = false;
+        Recheck();
     }
 
     private void Controls()
@@ -46,7 +79,8 @@ public partial class SnapshotPanel : UserControl
         NewButton.IsEnabled = SaveButton.IsEnabled = CanWrite;
         Retry.IsEnabled = pending == null && Selected != null && !applying;
         RestoreButton.IsEnabled = CanWrite && Selected != null && Review is { Issues.Length: 0 } && pending == null;
-        List.IsEnabled = !applying;
+        CopyButton.IsEnabled = CanWrite && Selected != null && Review is { CopyIssues.Length: 0 } && pending == null;
+        Filters.IsEnabled = List.IsEnabled = !applying;
         if (bound != null && host?.IsServing(bound.Id) == true)
             Info("当前工作区正在运行。停止服务后可以保存或恢复快照。");
         else if (Message.Text.StartsWith("当前工作区正在运行")) Info("");
@@ -55,6 +89,8 @@ public partial class SnapshotPanel : UserControl
     internal void Leave()
     {
         pending?.Cancel();
+        pending = null;
+        Review = null;
         bound = null;
         Composer.Visibility = Visibility.Collapsed;
         Message.Visibility = Visibility.Collapsed;
@@ -68,14 +104,20 @@ public partial class SnapshotPanel : UserControl
         pending?.Cancel();
         pending = null;
         Review = null;
+        Checking = Task.CompletedTask;
         Rows.ItemsSource = null;
         Busy.Visibility = Visibility.Collapsed;
         Controls();
         if (Selected is not { } saved || host == null || bound == null) return;
         SelectedTitle.Text = saved.Title;
         SelectedTitle.ToolTip = saved.Title;
-        Notes.Text = string.IsNullOrWhiteSpace(saved.Note) ?
-            $"{saved.When}   ·   {saved.Files:N0} 个文件   ·   {Package.FormatSize(saved.Size)}" : saved.Note;
+        Stamp.Text = $"{saved.Kind}  ·  {saved.Stamp}  ·  {Package.FormatSize(saved.Size)}";
+        Notes.Text = string.IsNullOrWhiteSpace(saved.Note) ? "" : saved.Note + "\n";
+        var version = bound.Versions.FirstOrDefault(v => v.Id == saved.Revision);
+        var runtime = host.CurrentCatalog.Groups.FirstOrDefault(g => g.Id == version?.Group);
+        Notes.Text += version != null && runtime != null ?
+            $"ComfyUI {version.Sources.GetValueOrDefault("ComfyUI")?.Label}  ·  Python {runtime.Python}  ·  PyTorch {runtime.Torch}"
+            : "缺少历史组合记录，请核对本机管理库。";
         Notes.ToolTip = $"{Package.FormatSize(saved.Size)}   ·   SHA-256  {saved.Digest}";
         ChangeCount.Text = "";
         Warning.Visibility = Visibility.Collapsed;
@@ -92,10 +134,11 @@ public partial class SnapshotPanel : UserControl
     {
         try
         {
+            await Task.Delay(160, op.Token);
             var result = await Ipc.Work(request, cancellationToken: op.Token);
             op.Token.ThrowIfCancellationRequested();
             var check = result.Result?.SnapshotCheck ?? throw new InvalidDataException("没有取得快照检查结果。");
-            if (Selected?.Id != request.Version || bound?.Current != request.Expected) return;
+            if (pending != op || bound?.Id != request.Workspace || Selected?.Id != request.Version || bound?.Current != request.Expected) return;
             Review = check;
             Rows.ItemsSource = check.Rows;
             int changed = check.Rows.Count(r => r.Changed);
@@ -103,11 +146,11 @@ public partial class SnapshotPanel : UserControl
             Readiness.Text = string.Join("     ", new[] {
                 check.ArchiveOk ? "✓ 本机归档" : "× 本机归档",
                 check.SharedOk ? "✓ 共享运行环境" : !check.ArchiveOk ? "未检查共享环境" : "× 共享运行环境",
-                !check.ArchiveOk ? "未估算空间" : (check.Required <= check.Available ? "✓ " : "× ") +
-                    $"需预留 {Package.FormatSize(check.Required)}" });
+                !check.ArchiveOk ? "未估算空间" :
+                    $"\n另建需 {Package.FormatSize(check.CopyRequired)}    恢复需 {Package.FormatSize(check.Required)}    可用 {Package.FormatSize(check.Available)}" });
             Readiness.ToolTip = $"目标磁盘可用 {Package.FormatSize(check.Available)}";
-            Readiness.Foreground = check.Issues.Length == 0 ? Brushes.SeaGreen : Brushes.Firebrick;
-            Warning.Text = string.Join("\n", check.Issues.Concat(check.Warnings));
+            Readiness.Foreground = check.CopyIssues.Length == 0 ? Brushes.SeaGreen : Brushes.Firebrick;
+            Warning.Text = string.Join("\n", check.Issues.Concat(check.CopyIssues).Distinct().Concat(check.Warnings));
             Warning.Visibility = Show(Warning.Text.Length > 0);
         }
         catch (OperationCanceledException) when (op.IsCancellationRequested) { }
@@ -163,18 +206,36 @@ public partial class SnapshotPanel : UserControl
         if (await Apply(request, "已保存本机快照。") && bound?.Id == request.Workspace)
         {
             Composer.Visibility = Visibility.Collapsed;
-            List.SelectedIndex = 0;
+            SetFilter(0);
             if (Selected != null) List.ScrollIntoView(Selected);
         }
+    }
+
+    internal WorkspaceRequest CopyRequest(string name)
+    {
+        if (!CanWrite || host == null || Selected is not { } saved || Review is not { CopyIssues.Length: 0 } review)
+            throw new InvalidDataException("请重新检查快照后再试。");
+        return host.ForCurrent("snapshot-copy", version: saved.Id) with { Review = review.Id, Name = name };
+    }
+
+    private async void CopySnapshot(object sender, RoutedEventArgs e)
+    {
+        if (!CopyButton.IsEnabled || host == null || Selected is not { } saved) return;
+        var draft = CopyRequest("");
+        var name = host.Prompt("从快照另建工作区", $"使用「{bound!.Name}」的「{saved.Title}」\n{saved.Stamp}\n" +
+            "恢复本体、插件、包、工作流和界面设置。验证通过后切到新工作区。原工作区保持不变。");
+        if (name == null || !CanWrite || Selected?.Id != saved.Id || Review?.Id != draft.Review) return;
+        await Apply(draft with { Name = name }, "已从快照创建独立工作区。");
     }
 
     private async void Restore(object sender, RoutedEventArgs e)
     {
         if (!CanWrite || host == null || Selected is not { } saved || Review is not { Issues.Length: 0 } review) return;
-        if (!host.Confirm($"将「{bound!.Name}」恢复到「{saved.Title}」？\n在新目录解压并验证，成功后启用新版本。\n" +
+        var draft = host.ForCurrent("restore", version: saved.Id) with { Review = review.Id, Name = saved.Title };
+        if (!host.Confirm($"将「{bound!.Name}」恢复到「{saved.Title}」？\n{saved.Stamp}\n在新目录解压并验证，成功后启用新版本。\n" +
             string.Join("\n", review.Warnings))) return;
-        await Apply(host.ForCurrent("restore", version: saved.Id) with { Review = review.Id, Name = saved.Title },
-            "已恢复为新版本。可从版本历史切换回去。");
+        if (Selected?.Id == saved.Id && Review?.Id == review.Id)
+            await Apply(draft, "已恢复为新版本。可从版本历史切换回去。");
     }
 
     internal async Task<bool> Apply(WorkspaceRequest request, string success)
@@ -187,6 +248,7 @@ public partial class SnapshotPanel : UserControl
         try
         {
             bool ok = await host.Apply(request, success);
+            if (ok && request.Action == "snapshot-copy" && bound?.Name == request.Name) Info(success);
             if (request.Workspace == bound?.Id)
             {
                 Info(ok ? success : host.LastMessage, !ok);

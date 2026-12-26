@@ -162,6 +162,23 @@ def _runtime(group):
     return {"Python": group["python"], "PyTorch": group["torch"]}
 
 
+def preference_state(root):
+    try:
+        ws.checked(root)
+        return {key: sources.file_digest(file) for key, file in preferences(root).items()}
+    except (OSError, ValueError):
+        return None
+
+
+def state_id(store, prefs):
+    # The UUID of the new directory does not exist at preview time. Bind its local parent and volume.
+    target = store / "versions"
+    if target.exists() or not local(target):
+        ws.checked(target)
+        ws.require(target.stat().st_dev == store.stat().st_dev, "版本目录与管理库不在同一卷。")
+    return hashlib.sha256(json.dumps([str(target), store.stat().st_dev, prefs], sort_keys=True).encode()).hexdigest()
+
+
 def check(store, data, item, current, identity):
     """Read-only preflight. Match the archive and the target runtime independently of the live revision."""
     snap = ws.find(item.get("snapshots", []), identity)
@@ -170,12 +187,18 @@ def check(store, data, item, current, identity):
     after = ws.find(data["groups"], target["group"])
     issues, warnings = [], []
     root = store / "versions" / current["id"]
-    live = {}
+    prefs = preference_state(root)
+    state = state_id(store, prefs)
+    settings = {}
+    saved_settings = {}
+    config = "ComfyUI/user/default/comfy.settings.json"
     backup = 0
     prefix = "ComfyUI/user/default/workflows/"
+    live = {k[len(prefix):]: v for k, v in (prefs or {}).items() if k.startswith(prefix)}
+    if prefs and config in prefs:
+        settings["界面设置"] = prefs[config]
     try:
-        ws.checked(root)
-        live = {k[len(prefix):]: sources.file_digest(p) for k, p in preferences(root).items() if k.startswith(prefix)}
+        ws.require(prefs is not None, "无法核对当前偏好")
         if ws.matches_revision(root, current):
             backup = sum(p.stat().st_size for p in files_for(root).values())
         else:
@@ -196,6 +219,9 @@ def check(store, data, item, current, identity):
                 if member.filename.startswith(prefix) and member.filename.lower().endswith(".json"):
                     with z.open(member) as f:
                         archived[member.filename[len(prefix):]] = hashlib.file_digest(f, "sha256").hexdigest()
+                elif member.filename == config:
+                    with z.open(member) as f:
+                        saved_settings["界面设置"] = hashlib.file_digest(f, "sha256").hexdigest()
         archive_ok = True
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         issues.append("归档 · " + str(exc))
@@ -207,7 +233,11 @@ def check(store, data, item, current, identity):
         issues.append("共享运行环境不可用 · " + str(exc))
     available = shutil.disk_usage(store).free
     # Include space for a possible automatic backup and extraction overhead.
-    required = expanded + backup + 64 * 1024**2
+    copy_required = expanded + 64 * 1024**2
+    required = copy_required + backup
+    copy_issues = list(issues)
+    if archive_ok and available < copy_required:
+        copy_issues.append("空间不足，无法解压到新工作区。")
     if archive_ok and available < required:
         issues.append("空间不足，请预留新版本和恢复前备份所需的空间。")
     core = releases.CORE
@@ -218,18 +248,23 @@ def check(store, data, item, current, identity):
                  {**after["packages"], **target["packages"]}, "个"),
             _row("工作流", {k: v[:12] for k, v in live.items()}, {k: v[:12] for k, v in archived.items()},
                  "份", unavailable=not archive_ok)]
+    if settings or saved_settings:
+        rows.append(_row("界面设置", {k: v[:12] for k, v in settings.items()},
+                         {k: v[:12] for k, v in saved_settings.items()}, "份", unavailable=not archive_ok))
     markings = _indicators(item, current), _indicators(snap, target)
     if markings[0] != markings[1]:
         rows.append(_row("仓库与标记", *markings, "项"))
-    signature = json.dumps([item["id"], current["id"], snap["id"], snap["digest"], live, markings, warnings],
+    signature = json.dumps([item["id"], current["id"], snap, target, after, state, markings, warnings],
                            sort_keys=True).encode()
     return dict(id=hashlib.sha256(signature).hexdigest(), archiveOk=archive_ok, sharedOk=shared_ok,
+                copyRequired=copy_required, copyIssues=copy_issues, stateId=state,
                 issues=issues, warnings=warnings, required=required, available=available, rows=rows)
 
 
-def restore(store, folder, item, data, identity):
-    snapshot = ws.find(item.get("snapshots", []), identity)
-    original = ws.find(item["versions"], snapshot["revision"])
+def restore(store, folder, item, data, identity, origin=None):
+    origin = item if origin is None else origin
+    snapshot = ws.find(origin.get("snapshots", []), identity)
+    original = ws.find(origin["versions"], snapshot["revision"])
     group = ws.find(data["groups"], original["group"])
     key = snapshot["content"]
     ws.require(releases.DIGEST.fullmatch(key), "快照标识损坏")
@@ -248,10 +283,16 @@ def restore(store, folder, item, data, identity):
             with path.open("xb") as out, z.open(member) as src:
                 budget.copy(src, out, member.file_size, bootstrap.session.checkpoint)
     (folder / "ComfyUI/custom_nodes").mkdir(exist_ok=True)
-    ws.require(ws.fingerprint(files_for(folder))[0] == key and ws.matches_revision(folder, original),
+    verified = {}
+    ws.require(ws.fingerprint(files_for(folder), verified)[0] == key and ws.matches_revision(folder, original, cache=verified),
                "快照解压内容未通过校验，已保留当前版本。")
     ws.probe(folder, group, shared, original["packages"])
+    ws.require(ws.fingerprint(files_for(folder))[0] == key, "运行验证期间文件已变化，请重新核对快照。")
     item["bindings"] = snapshot.get("bindings", {}).copy()
     item["locked"] = list(snapshot.get("locked", []))
     item["protected"] = list(snapshot.get("protected", ws.protected_defaults(original)))
-    return dict(original, id=folder.name, path=str(folder), created=now(), reason="恢复 " + snapshot["title"])
+    reason = "恢复 " if origin is item else "快照副本 · "
+    result = dict(original, id=folder.name, path=str(folder), created=now(), reason=reason + snapshot["title"],
+                  restoredFrom=dict(workspace=origin["id"], snapshot=identity, revision=original["id"], content=key))
+    result.pop("trial", None)
+    return result

@@ -25,7 +25,7 @@ def current(store, data, request):
     rev = ws.find(item["versions"], item["current"])
     folder = store / "versions" / rev["id"]
     # Recovery can rebuild a missing current directory from a verified independent copy.
-    if request["action"] not in ("restore", "rollback", "snapshot-check") or folder.exists():
+    if request["action"] not in ("restore", "rollback", "snapshot-check", "snapshot-copy") or folder.exists():
         ws.checked(folder)
     return item, rev, ws.find(data["groups"], rev["group"]), folder
 

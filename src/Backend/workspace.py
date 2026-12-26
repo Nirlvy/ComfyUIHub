@@ -940,7 +940,7 @@ def mutate(store, data, req, pending):
         child = store / directory
         child.mkdir(exist_ok=True)
         checked(child)
-    if op in ("install", "create", "clone", "trial", "slim"):
+    if op in ("install", "create", "clone", "trial", "slim", "snapshot-copy"):
         name = req["name"].strip()
         require(bool(name) and len(name) <= 60, "名称须为 1 至 60 个字符")
         require(name not in ("纯净工作区", "常用工作区"), "请给副本取一个与内置模板不同的名称")
@@ -959,7 +959,7 @@ def mutate(store, data, req, pending):
         if req.get("share"):
             req["plan"] = {}
         op = "create"
-    if op in ("clone", "trial", "slim"):
+    if op in ("clone", "trial", "slim", "snapshot-copy"):
         source, prev, group, _ = updates.current(store, data, req)
         ws = dict(id=uid(), name=req["name"], current=None, versions=[], legacyAssets={},
                   bindings=source.get("bindings", {}).copy(), locked=source.get("locked", []).copy(),
@@ -1017,13 +1017,18 @@ def mutate(store, data, req, pending):
             reasons[op] = "更改 Python 包 " + package["name"]
         if change:
             reasons[op] = "更换 " + change["component"]
-        if op == "restore":
-            check = snapshots.check(store, data, ws, prev, req.get("version"))
-            require(not check["issues"], " / ".join(check["issues"]))
-            require(not req.get("review") or check["id"] == req["review"], "当前状态发生变化，请重新核对恢复差异。")
-        if prev and op not in ("clone", "trial", "slim"):
-            snapshots.save(store, ws, prev, reasons[op] + " 前", skip=change and change["adopt"],
-                           recovery=op in ("restore", "rollback"))
+        if op in ("restore", "snapshot-copy"):
+            origin = source if op == "snapshot-copy" else ws
+            check = snapshots.check(store, data, origin, prev, req.get("version"))
+            issues = check["copyIssues" if op == "snapshot-copy" else "issues"]
+            require(not issues, " / ".join(issues))
+            require((op == "restore" and not req.get("review")) or check["id"] == req.get("review"),
+                    "当前状态发生变化，请重新核对恢复差异。")
+        if prev and op not in ("clone", "trial", "slim", "snapshot-copy"):
+            backup = snapshots.save(store, ws, prev, reasons[op] + " 前", skip=change and change["adopt"],
+                                    recovery=op in ("restore", "rollback"))
+            if op == "restore":
+                require(backup or check["warnings"], "当前文件已发生变化，请重新核对备份。")
         reusable = updates.reusable_combination(store, ws, groups, prev, change) if change else None
         if reusable:
             rev = reusable
@@ -1046,8 +1051,11 @@ def mutate(store, data, req, pending):
                 rev = trials.install(store, candidate, source, ws, group, prev, req)
             elif op == "package-apply":
                 rev = packages.apply(store, candidate, group, prev, package, ws, groups, pending)
-            elif op == "restore":
-                rev = snapshots.restore(store, candidate, ws, data, req.get("version"))
+            elif op in ("restore", "snapshot-copy"):
+                rev = snapshots.restore(store, candidate, ws, data, req.get("version"), origin)
+                current = snapshots.preference_state(store / "versions" / prev["id"])
+                require(snapshots.state_id(store, current) == check["stateId"],
+                        "验证期间工作流、设置或目标路径发生变化，请重新核对。")
             elif op == "switch":
                 target_group = find(groups, req["group"])
                 target_group = updates.compatible_group(store, groups, target_group, prev["sources"][releases.CORE], pending)
@@ -1072,7 +1080,7 @@ def mutate(store, data, req, pending):
             rev.pop("revisionId", None)
             if change and change["component"] == releases.CORE:
                 rev["revisionId"] = prev.get("revisionId", prev["id"])
-            packages.annotate(rev, None if op == "restore" else prev, find(groups, rev["group"]))
+            packages.annotate(rev, None if op in ("restore", "snapshot-copy") else prev, find(groups, rev["group"]))
             ws["versions"].insert(0, rev)
         catalog.select(ws, rev)
         protect_change(ws, groups, rev, op)

@@ -20,7 +20,7 @@ import snapshots
 import workspace as ws
 
 
-def fixture(parent):
+def fixture(parent, *, interpreter=False):
     store = parent / ws.DATA_NAME
     store.mkdir(parents=True)
     bootstrap.session = downloads.Downloads(store)
@@ -31,7 +31,15 @@ def fixture(parent):
         layer = store / kind / "synthetic"
         layer.mkdir(parents=True)
         (layer / "fixture.txt").write_text(kind)
+        if interpreter and kind == "python":
+            filename, digest = bootstrap.PYTHONS[group["python"]]
+            bundled = root / ".tools/bootstrap" / filename
+            bootstrap.check(bundled, digest)
+            bootstrap.extract(bundled, layer, python=True)
         if kind == "torch":
+            if interpreter:
+                # Stub for import-path and version checking only. No real tensor operations.
+                (layer / "torch.py").write_text('__version__ = "2.9.1+cpu"')
             meta = layer / "torch-2.9.1.dist-info"
             meta.mkdir()
             (meta / "METADATA").write_text("Name: torch\nVersion: 2.9.1+cpu\n")
@@ -42,8 +50,11 @@ def fixture(parent):
     def make_space(name, plugin_types):
         folder = store / "versions" / ws.uid()
         core = folder / "ComfyUI"
-        (folder / "venv/Lib/site-packages").mkdir(parents=True)
-        (folder / "venv/pyvenv.cfg").write_text("version = 3.13.17\n")
+        if interpreter:
+            ws.make_env(folder, [store / k / group[k + "Id"] for k in ("python", "torch", "common")], group["python"])
+        else:
+            (folder / "venv/Lib/site-packages").mkdir(parents=True)
+            (folder / "venv/pyvenv.cfg").write_text("version = 3.13.17\n")
         (core / "custom_nodes").mkdir(parents=True)
         (core / "main.py").write_text("raise RuntimeError('test data must not run')")
         (core / "requirements.txt").write_text("torch\n")

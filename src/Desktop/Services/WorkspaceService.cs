@@ -62,6 +62,8 @@ public sealed record LocalSnapshot(string Id, string Title, string Created, stri
     public string Label => $"{(Manual ? "手动" : "自动")}   {Created}    {Title}";
     public string Kind => Manual ? "手动" : "自动";
     public string When => Created.Length > 16 ? Created[..16] : Created;
+    public string ShortId => Id[..Math.Min(8, Id.Length)];
+    public string Stamp => $"{Created}  ·  {ShortId}";
 }
 public sealed record SnapshotRow(string Label, string Before, string After, string[] Changes, int Count)
 {
@@ -69,7 +71,7 @@ public sealed record SnapshotRow(string Label, string Before, string After, stri
     public string Detail => string.Join("\n", Changes) + (Count > Changes.Length ? $"\n共 {Count} 条，仅显示前 {Changes.Length} 条" : "");
 }
 public sealed record SnapshotCheck(string Id, bool ArchiveOk, bool SharedOk, string[] Issues, string[] Warnings,
-    long Required, long Available, SnapshotRow[] Rows);
+    long Required, long Available, SnapshotRow[] Rows, long CopyRequired, string[] CopyIssues);
 public sealed record TrialOption(string Type, string Field, string Value);
 public sealed record WorkflowTarget(string File, string Digest, string[] Nodes, TrialOption[] Options, int Pending);
 public sealed record BatchChoice(string Component, string? Repo, string? Ref, string? Local,

@@ -12,7 +12,12 @@
 $hub = '.\build\bin\Debug\net10.0-windows\win-x64\ComfyUI.Hub.exe'
 & $hub --smoke-features workflow-check
 & $hub --smoke-features workflow-index
+.\.tools\analysis\python.exe -I -B -X utf8 tests/verify_snapshot_copy.py -v
+.\.tools\analysis\python.exe -I -B -X utf8 tests/verify_snapshot_copy.py --fixture
+& $hub --smoke-features snapshot-copy
 ```
+
+快照界面使用独立的 `build/checks/snapshot-ui-09`。恢复测试使用项目随附的 CPython 与带版本号的合成 torch 模块，核对启动器、解释器来源、导入路径、包版本和快照内容。它不覆盖张量计算或 GPU 推理。目录联接测试要求能在本机临时目录建立 NTFS 联接。
 
 ## 提交前检查
 
