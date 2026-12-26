@@ -223,9 +223,9 @@ public partial class MainWindow
             Close();
             return;
         }
-        if (mode == "project-import")
+        if (mode is "project-import" or "portable-import")
         {
-            await ProjectImportSmoke(Capture);
+            await ProjectImportSmoke(Capture, mode == "portable-import");
             Close();
             return;
         }

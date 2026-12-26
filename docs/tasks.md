@@ -1,10 +1,14 @@
 # ComfyUI Hub 本地开发台账
 
-本轮从 0.9.0 的 `bdfcc8c` 建立 `feature/local-workspace-experience`。保留 0.7.0 和 PR #1，仅在本机隔离库开发、验收。暂不补全启动参数与高级编辑器，不动 FC。
+本机体验从 0.9.0 的 `bdfcc8c` 建立 `feature/local-workspace-experience`。本轮从 `9c9c5bb` 建立 `fix/portable-inner-interpreter`。保留 0.7.0 和 PR #1，仅在本机隔离库开发、验收。暂不补全启动参数与高级编辑器，不动 FC。
 
 | 待完善 | 待做 | 已完成 | 已拒绝 | 已失败 |
 | --- | --- | --- | --- | --- |
 | 默认浏览器关联与真实下载的端到端验收 | 发布前在干净 Windows 测试机核对系统关联和真实传输 | 首页服务状态、CPU 选择、只读命令、任务定位、只读本机登记 | 暗换运行时、改五入口、内嵌编辑器、跨设备、插件平台、模型市场、完整图库 | 本轮暂无未解决的测试失败 |
+
+## 未发布流水 · Windows Portable 导入
+
+从 `9c9c5bb` 修复便携包内层导入。初次检查复现了内外层解析不一致。内层只在选中的本体目录名为 `ComfyUI` 时补查同级 `python_embeded/python.exe`，沿用多候选手选逻辑。按最新范围，修后只跑一次正常导入。Debug 编译通过，WPF `portable-import` 退出 0。隔离样本内外层预览一致，从内层确认登记一条记录，源目录清单、时间和 `extra_model_paths.yaml` 内容不变。未执行外部项目，未复跑其余场景。
 
 ## 未发布流水 · 本机体验
 

@@ -17,8 +17,9 @@ internal sealed class LocalProjects(string library)
 {
     private string Registry => Path.Combine(Scanner.CheckedPath(library), "HubLocalProjects.json");
     private static readonly string[] Markers = ["main.py", "nodes.py", "comfy/cli_args.py"];
+    private const string PortablePython = "python_embeded/python.exe";
     private static readonly string[] Interpreters =
-        ["venv/Scripts/python.exe", ".venv/Scripts/python.exe", "python_embeded/python.exe",
+        ["venv/Scripts/python.exe", ".venv/Scripts/python.exe", PortablePython,
          "python_embedded/python.exe", "python/python.exe"];
 
     private static string Stamp(string path)
@@ -59,8 +60,13 @@ internal sealed class LocalProjects(string library)
         {
             if (automatic)
             {
-                var found = new[] { core, selected }.Distinct(StringComparer.OrdinalIgnoreCase)
-                    .SelectMany(dir => Interpreters.Select(file => FileAt(dir, file))).OfType<string>().Take(2).ToArray();
+                var candidates = new[] { core, selected }.Distinct(StringComparer.OrdinalIgnoreCase)
+                    .SelectMany(dir => Interpreters.Select(file => FileAt(dir, file)));
+                // Selecting Portable's inner ComfyUI directory permits just its official sibling.
+                if (selected == core && Path.GetFileName(selected).Equals("ComfyUI", StringComparison.OrdinalIgnoreCase)
+                    && Path.GetDirectoryName(selected) is { } parent)
+                    candidates = candidates.Append(FileAt(parent, PortablePython));
+                var found = candidates.OfType<string>().Take(2).ToArray();
                 if (found.Length == 1) python = found[0];
             }
             if (python != null)
