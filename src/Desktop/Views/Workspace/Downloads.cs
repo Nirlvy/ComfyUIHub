@@ -10,6 +10,7 @@ public partial class WorkspacePage
     private WorkspaceRequest? retryRequest;
     private string successMessage = "";
     private bool paused, cancelling;
+    private string progressLabel = "准备中";
     internal event Action<Transfer>? JobUpdated;
 
     private WorkspaceRequest BeginJob(WorkspaceRequest request, string success)
@@ -19,7 +20,8 @@ public partial class WorkspacePage
         retryRequest = request;
         successMessage = success;
         control = Path.Combine(request.Parent, "ComfyUI-HubData", ".task-" + network.Task);
-        paused = cancelling = false;
+        progressLabel = "准备中";
+        UpdateTaskHeader();
         Stage.Text = runningTask?.Title ?? "准备安装";
         JobDetails.Text = "正在检查已安装的版本和本地缓存…";
         Job.Visibility = Pause.Visibility = Cancel.Visibility = JobProgress.Visibility = Visibility.Visible;
@@ -32,11 +34,28 @@ public partial class WorkspacePage
         return request with { Network = network };
     }
 
+    private Action<Transfer>? ProgressFor(WorkspaceRequest request)
+    {
+        if (request.Job == null || request.Network?.Task == null) return null;
+        // A retry keeps its queue ID but owns a fresh control file.
+        string attempt = Path.Combine(request.Parent, "ComfyUI-HubData", ".task-" + request.Network.Task);
+        return t =>
+        {
+            if (runningTask?.Id == request.Job && control == attempt) ShowProgress(t);
+        };
+    }
+
     private void ShowProgress(Transfer t)
     {
         if (cancelling || paused || control == null) return;
         JobUpdated?.Invoke(t);
         bool downloading = t.Stage is "连接中" or "下载中" or "重试" or "复用缓存" or "校验通过" or "来源不可用" or "镜像低速，切换官方";
+        progressLabel = downloading || t.Stage is "安装依赖" or "保存快照" or "创建工作区" or "复制工作区" or "复用已安装的运行环境"
+            or "核对 Python 和包版本" or "核对插件来源" or "核对节点和选项" or "核对快照" or "核验共享环境" or "核验共享文件"
+            or "检查依赖" or "解析依赖" or "启动副本" or "添加插件" or "验证副本" or "验证私有依赖" or "验证运行时"
+            or "准备 Python" or "准备工作区依赖" or "准备共享文件" ? t.Stage : "处理中";
+        if (downloading && t.Speed > 0) progressLabel += $"  {Package.FormatSize(t.Speed)}/s";
+        UpdateTaskHeader();
         Pause.IsEnabled = downloading;
         Cancel.IsEnabled = true;
         Stage.Text = t.Stage + (t.Source.Length > 0 ? $"   ·   {t.Source}" : "") +
@@ -58,6 +77,7 @@ public partial class WorkspacePage
         try { if (File.Exists(control)) File.Delete(control); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         control = null;
+        progressLabel = "准备中";
         Stage.Text = complete ? "任务完成" : cancelling ? "已取消" : "任务未完成";
         JobDetails.Text = complete ? successMessage :
             $"重试将使用当前网络设置，复用已下载的文件。   ·   {retryRequest?.Name ?? Item?.Name}";
@@ -97,6 +117,8 @@ public partial class WorkspacePage
     {
         if (!Signal(paused ? "resume" : "pause")) return;
         paused = !paused;
+        progressLabel = "正在继续";
+        UpdateTaskHeader();
         Pause.Content = paused ? "继续" : "暂停";
         Stage.Text = paused ? "下载暂停 · 当前数据块完成后生效" : "正在继续下载…";
         if (paused) JobDetails.Text = "已下载的文件会保留，继续时自动校验。";
@@ -106,6 +128,7 @@ public partial class WorkspacePage
     {
         if (!Signal("cancel")) return;
         cancelling = true;
+        UpdateTaskHeader();
         Stage.Text = "正在取消 · 等待当前步骤结束";
         Pause.IsEnabled = Cancel.IsEnabled = false;
     }

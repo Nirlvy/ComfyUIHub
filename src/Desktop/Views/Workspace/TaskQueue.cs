@@ -25,6 +25,7 @@ public partial class WorkspacePage
         catch (Exception ex)
         {
             queue = null;
+            if (Window.GetWindow(this) is MainWindow owner) owner.ShowGlobalTask(null, "任务记录读取失败");
             Message("无法载入任务记录。" + ex.Message, true);
         }
     }
@@ -39,6 +40,7 @@ public partial class WorkspacePage
             closing = cancelling = stopAfter = true;
             Cancel.IsEnabled = Pause.IsEnabled = false;
             Stage.Text = "正在保留下载进度，当前步骤结束后将关闭应用…";
+            UpdateTaskHeader();
         }
     }
 
@@ -84,6 +86,32 @@ public partial class WorkspacePage
         RemoveTask.IsEnabled = row != null && row.Status != "处理中";
         TaskInfo.Text = row == null ? "" : row.Detail + (row.Message == "" ? "" : "\n" + row.Message);
         TaskInfo.ToolTip = TaskInfo.Text;
+        UpdateTaskHeader();
+    }
+
+    private void UpdateTaskHeader()
+    {
+        if (queue == null || Window.GetWindow(this) is not MainWindow owner) return;
+        var task = runningTask ?? SelectedTask;
+        if (task == null)
+        {
+            owner.ShowGlobalTask(null, "下载任务");
+            return;
+        }
+        // Never promote free-form task titles, source addresses, filenames or errors to the title bar.
+        string kind = task.Request.Action switch
+        {
+            "install" => "安装环境",
+            "core-add" => "下载本体",
+            "package-add" => "下载包",
+            "trial" => "副本试装",
+            "restore" => "恢复快照",
+            "create" or "clone" => "创建工作区",
+            _ => "下载任务"
+        };
+        string phase = runningTask != null ? cancelling ? "正在取消" : paused ? "已暂停" : progressLabel :
+            task.Status is "失败" or "已取消" or "已完成" or "待恢复" or "等待中" ? task.Status : "待核对";
+        owner.ShowGlobalTask(task.Id, $"{kind}  ·  {phase}");
     }
 
     private (string, string) DescribeJob(WorkspaceRequest r)
@@ -159,9 +187,10 @@ public partial class WorkspacePage
         catch (Exception ex) { Message("任务列表保存失败。" + ex.Message, true); return false; }
         finally
         {
+            string? finished = runningTask?.Id;
             runningTask = null;
             draining = false;
-            RenderQueue();
+            RenderQueue(finished);
             Render();
             if (closing) Owner.Close();
             else if (QueuePage.IsVisible) await CacheUsage();

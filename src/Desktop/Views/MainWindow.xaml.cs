@@ -68,6 +68,7 @@ public partial class MainWindow : FluentWindow
 
     private void Choose(object sender, RoutedEventArgs e) => GoTo(WorkNav);
     private void NewFromHome(object sender, RoutedEventArgs e) => GoTo(InstallNav);
+    private void ChooseLocalProject(object sender, RoutedEventArgs e) => Home.ChooseProject();
     private void WorkClicked(object sender, RoutedEventArgs e) => GoTo(WorkNav);
     private void ReturnToPlugins(object sender, RoutedEventArgs e) { if (current == VersionNav) GoTo(PluginNav); }
     private void ReturnToPackages(object sender, RoutedEventArgs e)
@@ -167,12 +168,12 @@ public partial class MainWindow : FluentWindow
         var inWorkspace = WorkNav.IsChecked == true && available;
         Sections.Visibility = WorkTop.Visibility = CurrentWorkspace.Visibility = Divider.Visibility = ShowIf(inWorkspace);
         bool ownRunning = Run.Active && WorkspaceView.Item != null && WorkspaceView.IsServing(WorkspaceView.Item.Id);
-        WorkState.Text = Run.Active ? (ownRunning ? Run.Phase : "其他工作区运行中") : "未启动";
-        WorkStateDot.Fill = ownRunning ? new SolidColorBrush(Color.FromRgb(18, 138, 87)) :
+        WorkState.Text = Run.Active ? (ownRunning ? Run.Phase : $"其他工作区 · {Run.Phase}") : "未启动";
+        WorkStateDot.Fill = ownRunning && Run.Ready ? new SolidColorBrush(Color.FromRgb(18, 138, 87)) :
             Run.Active ? new SolidColorBrush(Color.FromRgb(166, 102, 0)) : new SolidColorBrush(Color.FromRgb(122, 143, 166));
-        WorkStateBadge.Background = ownRunning ? new SolidColorBrush(Color.FromRgb(226, 246, 238)) :
+        WorkStateBadge.Background = ownRunning && Run.Ready ? new SolidColorBrush(Color.FromRgb(226, 246, 238)) :
             Run.Active ? new SolidColorBrush(Color.FromRgb(255, 242, 221)) : new SolidColorBrush(Color.FromRgb(234, 240, 247));
-        WorkState.Foreground = ownRunning ? new SolidColorBrush(Color.FromRgb(7, 106, 81)) :
+        WorkState.Foreground = ownRunning && Run.Ready ? new SolidColorBrush(Color.FromRgb(7, 106, 81)) :
             Run.Active ? new SolidColorBrush(Color.FromRgb(147, 82, 0)) : new SolidColorBrush(Color.FromRgb(69, 93, 117));
         WorkStart.Content = Run.Active ? "运行日志" : "启动 ComfyUI";
         WorkStart.IsEnabled = Run.Active || WorkspaceView.LaunchButton.IsEnabled;
@@ -207,6 +208,8 @@ public partial class MainWindow : FluentWindow
 
     private async void KeyPressed(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && Home.IsVisible && Home.ProjectPane.IsVisible)
+        { Home.CancelProject(); e.Handled = true; return; }
         if (PackageSheet.IsVisible)
         {
             if (e.Key == Key.Escape) { PackageSheet.Close(); e.Handled = true; }
@@ -316,6 +319,7 @@ public partial class MainWindow : FluentWindow
         RunningLink.Visibility = ShowIf(Run.HasSession);
         RunningLabel.Text = Run.DisplayName;
         RunningStatus.Text = Run.Phase;
+        RunningDot.Fill = Run.Ready ? Brushes.SeaGreen : Run.Active ? Brushes.DarkOrange : Brushes.SlateGray;
         WorkspaceView.Render();
         if (current == WorkflowNav) Flows.ServiceChanged();
     }
@@ -371,6 +375,7 @@ public partial class MainWindow : FluentWindow
         changingPage = false;
         if (current == WorkflowNav && page != WorkflowNav) Flows.Leave();
         if (current == SnapshotNav && page != SnapshotNav) Backups.Leave();
+        if (page != HomeNav && Home.ProjectPane.IsVisible) Home.CancelProject();
         current = page;
         logOpened = false;
         PageTitle.Text = top.Content.ToString();

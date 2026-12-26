@@ -98,7 +98,7 @@ public partial class WorkspacePage : UserControl
             ActiveInfo.Text = $"Python {current.Python}    ·    PyTorch {current.Torch}    ·    {sources.Length} 个插件    ·    " +
                 $"{current.Packages.Count + ws.Active.Packages.Count} 个 Python 包";
             string? issue = RuntimeProblem(ws);
-            LocalInfo.Text = (issue ?? (live ? "正在运行。停止后可修改。 " : "")) +
+            LocalInfo.Text = (issue ?? (live ? "服务占用中。停止后可修改。 " : "")) +
                 (issue == null ? (sources.Length > 0 ? string.Join("、", sources.Take(5)) +
                     (sources.Length > 5 ? $" 等 {sources.Length} 个插件" : "") : "未安装第三方插件") : "");
             LocalInfo.ToolTip = string.Join("\n", sources);
@@ -241,7 +241,7 @@ public partial class WorkspacePage : UserControl
         try
         {
             if (transfer) request = BeginJob(request, success);
-            var result = await Ipc.Work(request, ShowProgress);
+            var result = await Ipc.Work(request, ProgressFor(request));
             populating = true;
             catalog = result;
             ReadError = null;

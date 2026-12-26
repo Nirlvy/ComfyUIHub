@@ -26,9 +26,43 @@
         </Style>
       </ResourceDictionary>
     </UserControl.Resources>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="HomeScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="0,0,6,0">
-        <Border Style="{StaticResource Pane}" Padding="0" BorderBrush="#C9DFF1">
+        <Border x:Name="ProjectPane" Style="{StaticResource Pane}" Visibility="Collapsed" BorderBrush="#96C5F3">
+            <StackPanel>
+                <DockPanel>
+                    <ui:Button DockPanel.Dock="Right" Content="重新选择目录" Click="ReselectProject" Appearance="Transparent"/>
+                    <TextBlock Text="导入本机项目" Style="{StaticResource SectionTitle}"/>
+                </DockPanel>
+                <TextBlock x:Name="ProjectPath" TextWrapping="Wrap" Margin="0,10,0,5"/>
+                <TextBlock x:Name="InterpreterPath" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                <TextBlock x:Name="ProjectStatus" TextWrapping="Wrap" Foreground="#935100"/>
+                <TextBlock Text="只登记原项目与解释器路径。复制 0 个文件，不启动、不安装，不修改原项目。受管启动和快照仅适用于 Hub 工作区。"
+                           Style="{StaticResource Caption}" Margin="0,10,0,12"/>
+                <WrapPanel>
+                    <ui:Button x:Name="RegisterButton" Content="确认登记" Click="RegisterProject" Appearance="Primary" Margin="0,0,8,0"/>
+                    <ui:Button x:Name="PythonButton" Content="选择解释器…" Click="SelectInterpreter" Margin="0,0,8,0"/>
+                    <ui:Button x:Name="CancelLocal" Content="取消" Click="CancelImport" ToolTip="取消 (Esc)"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+        <TextBlock x:Name="ProjectMessage" Visibility="Collapsed" Style="{StaticResource Caption}" Margin="0,0,0,10"/>
+        <Expander x:Name="RegisteredPane" Visibility="Collapsed" Header="已登记的本机项目  ·  只读" Margin="0,0,0,12" HorizontalContentAlignment="Stretch">
+            <ItemsControl x:Name="Registered">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Margin="12">
+                            <ui:Button DockPanel.Dock="Right" Content="核对路径" Click="InspectProject" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Core}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding Python}" Style="{StaticResource Caption}" Margin="0,5,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Expander>
+        <Border x:Name="Hero" Style="{StaticResource Pane}" Padding="0" BorderBrush="#C9DFF1">
           <Border.Background>
             <LinearGradientBrush StartPoint="0,0.4" EndPoint="1,0.6">
                 <GradientStop Color="#F2F9FF"/><GradientStop Offset=".65" Color="#E2F0FE"/><GradientStop Offset="1" Color="#C6DDFA"/>
@@ -47,13 +81,7 @@
                         </StackPanel>
                     </Border>
                     <TextBlock x:Name="Title" Text="创建第一个工作区" TextTrimming="CharacterEllipsis" FontSize="26" FontWeight="SemiBold" Margin="0,8,0,7"/>
-                    <ComboBox x:Name="Work" DisplayMemberPath="Name" Margin="-6,4,0,3" Style="{StaticResource TitlePicker}" FontSize="27"
-                              HorizontalAlignment="Left" SelectionChanged="ChooseWorkspace" AutomationProperties.Name="工作区"/>
-                    <TextBlock x:Name="Summary" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" LineHeight="20"/>
-                    <StackPanel x:Name="LaunchRow" Orientation="Horizontal" Margin="0,15,0,0">
-                        <ui:Button x:Name="Launch" Content="启动 ComfyUI" Click="LaunchClick" Appearance="Primary" Padding="19,9" Icon="{ui:SymbolIcon Play20}"/>
-                        <ui:Button Content="检查工作流" Click="Workflows" Padding="17,9" Margin="10,0,0,0" Background="#E6FFFFFF" BorderBrush="#BBD3EB" Icon="{ui:SymbolIcon DocumentSearch20}"/>
-                    </StackPanel>
+                    <TextBlock Text="选择模板，确认运行环境后创建自己的工作区。" Style="{StaticResource Caption}"/>
                 </StackPanel>
             </Grid>
           </Grid>
@@ -80,8 +108,52 @@
                 </UniformGrid>
             </StackPanel>
         </Border>
+        <StackPanel x:Name="LaunchRow" Visibility="Collapsed">
+            <DockPanel Margin="0,0,0,12">
+                <ComboBox x:Name="StatusFilter" DockPanel.Dock="Right" MinWidth="126" SelectedIndex="0"
+                          SelectionChanged="ChoiceChanged" AutomationProperties.Name="按运行状态筛选">
+                    <ComboBoxItem Content="全部工作区"/>
+                    <ComboBoxItem Content="运行中"/>
+                </ComboBox>
+                <TextBlock x:Name="WorkspaceCount" Style="{StaticResource SectionTitle}"/>
+            </DockPanel>
+            <ItemsControl x:Name="Cards">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource Pane}" Padding="16,12" Background="{Binding Background}" BorderBrush="{Binding Border}">
+                            <DockPanel>
+                                <ui:Button DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" MinWidth="130"
+                                           Appearance="Primary" Content="{Binding Action}" Click="LaunchClick"
+                                           IsEnabled="{Binding Enabled}" AutomationProperties.Name="{Binding Accessible}"/>
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Right" VerticalAlignment="Center" Background="{Binding Tint}" Padding="8,3" CornerRadius="6" Margin="8,0,0,0">
+                                            <TextBlock Text="{Binding Status}" Foreground="{Binding Ink}" FontSize="12" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <ui:Button Click="FocusCard" ToolTip="查看本体、预设和最近工作流" BorderThickness="0"
+                                                   HorizontalAlignment="Left" Appearance="Transparent" FontWeight="SemiBold" FontSize="17" Padding="2,2">
+                                            <TextBlock Text="{Binding Space.Name}" TextTrimming="CharacterEllipsis"/>
+                                        </ui:Button>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" Margin="2,4,0,0"/>
+                                    <TextBlock Text="{Binding Hint}" Foreground="#875000" TextWrapping="Wrap" FontSize="12.5" Margin="2,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="NoService" Text="暂无已就绪的工作区。选择「全部工作区」可查看启动进度。" Style="{StaticResource Caption}" Margin="0,8,0,22"/>
+        </StackPanel>
         <Border x:Name="LaunchPane" Style="{StaticResource Pane}" Visibility="Collapsed">
             <StackPanel>
+                <DockPanel Margin="0,0,0,10">
+                    <ui:Button DockPanel.Dock="Right" Content="检查工作流" Click="Workflows" Appearance="Transparent" Foreground="#0067C0"/>
+                    <TextBlock Text="当前工作区" VerticalAlignment="Center" Margin="0,0,12,0" Style="{StaticResource Caption}"/>
+                    <ComboBox x:Name="Work" DisplayMemberPath="Name" MaxWidth="380" HorizontalAlignment="Left"
+                              SelectionChanged="ChooseWorkspace" AutomationProperties.Name="当前工作区"/>
+                </DockPanel>
+                <TextBlock x:Name="Summary" Style="{StaticResource Caption}" Margin="0,0,0,10"/>
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="1.05*"/><ColumnDefinition Width="1.03*"/></Grid.ColumnDefinitions>
                     <StackPanel Margin="0,0,18,0">
@@ -107,6 +179,9 @@
                     </StackPanel>
                 </Grid>
                 <TextBlock x:Name="RunHint" Style="{StaticResource Caption}" Margin="0,10,0,0" Visibility="Collapsed"/>
+                <Expander Header="查看启动命令" x:Name="CommandPane" Margin="0,10,0,0" Expanded="PreviewExpanded" HorizontalContentAlignment="Stretch">
+                    <TextBlock x:Name="PreviewLine" TextWrapping="Wrap" FontSize="12.5" Margin="6"/>
+                </Expander>
             </StackPanel>
         </Border>
         <StackPanel x:Name="RecentPane" Visibility="Collapsed">

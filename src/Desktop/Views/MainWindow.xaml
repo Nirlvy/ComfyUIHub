@@ -64,6 +64,15 @@
         <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition/></Grid.RowDefinitions>
         <ui:TitleBar Title="ComfyUI Hub" Height="48" FontWeight="SemiBold">
             <ui:TitleBar.Icon><ui:SymbolIcon Symbol="Layer24" Foreground="#0067C0" FontSize="22"/></ui:TitleBar.Icon>
+            <ui:TitleBar.TrailingContent>
+                <ui:Button x:Name="GlobalTaskButton" Click="OpenGlobalTask" Appearance="Transparent"
+                           IsEnabled="{Binding IsEnabled, ElementName=Shell}" WindowChrome.IsHitTestVisibleInChrome="True"
+                           Margin="0,0,14,0" Padding="11,6" MaxWidth="370" FontSize="13"
+                           Icon="{ui:SymbolIcon ArrowDownload24}" ToolTip="返回下载中心  (Ctrl + J)"
+                           AutomationProperties.Name="查看下载任务" AutomationProperties.AcceleratorKey="Ctrl+J">
+                    <TextBlock x:Name="GlobalTaskLabel" Text="下载任务" TextTrimming="CharacterEllipsis"/>
+                </ui:Button>
+            </ui:TitleBar.TrailingContent>
         </ui:TitleBar>
         <Grid Grid.Row="1" x:Name="Shell">
             <Grid.ColumnDefinitions><ColumnDefinition Width="194"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -144,6 +153,8 @@
                                 </ui:Button>
                             </StackPanel>
                             <ui:Button x:Name="Refresh" Click="Rescan" IsEnabled="False" Content="重新盘点" Margin="0,0,8,0" ToolTip="重新盘点当前工作区  (F5)"/>
+                            <ui:Button x:Name="ImportLocal" Click="ChooseLocalProject" Content="导入本机项目" Margin="0,0,8,0"
+                                       Visibility="{Binding Visibility,ElementName=Browse}" Icon="{ui:SymbolIcon FolderOpen20}"/>
                             <ui:Button x:Name="Browse" Click="NewFromHome" Content="新建工作区" Icon="{ui:SymbolIcon Add20}" ToolTip="选择运行环境和只读模板"/>
                             <ui:Button x:Name="BackHome" Click="BackToHome" Content="返回首页" Visibility="Collapsed"/>
                         </StackPanel>

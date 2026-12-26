@@ -14,6 +14,13 @@
                     <TextBlock x:Name="Title" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </DockPanel>
                 <TextBlock x:Name="Subtitle" TextWrapping="Wrap" FontSize="13" Foreground="#51657B" Margin="0,7,0,0"/>
+                <DockPanel Margin="0,6,0,0">
+                    <TextBlock x:Name="Evidence" FontWeight="SemiBold" VerticalAlignment="Center" DockPanel.Dock="Left" Margin="0,0,14,0"/>
+                    <Expander Header="实际命令" HorizontalContentAlignment="Stretch">
+                        <TextBlock x:Name="Command" FontSize="12" TextWrapping="Wrap" Margin="4,6"/>
+                    </Expander>
+                </DockPanel>
+                <TextBlock x:Name="Guidance" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="#945508" Visibility="Collapsed"/>
                 <DockPanel Margin="0,9,0,0">
                     <TextBlock x:Name="Elapsed" DockPanel.Dock="Right" Foreground="#51657B" FontSize="13"/>
                     <TextBlock x:Name="Indicator" FontWeight="SemiBold" Foreground="#0067C0"/>
@@ -22,7 +29,7 @@
         </Border>
         <DockPanel DockPanel.Dock="Top" Margin="0,14,0,12">
             <ui:Button Content="日志目录" Click="OpenLogs" DockPanel.Dock="Right" Margin="8,0,0,0"/>
-            <ui:Button Content="复制所选" Click="Copy" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+            <ui:Button Content="复制诊断" Click="Copy" DockPanel.Dock="Right" Margin="8,0,0,0" ToolTip="仅复制状态、设备及脱敏命令"/>
             <CheckBox x:Name="Follow" Content="跟随" IsChecked="True" DockPanel.Dock="Right" Margin="12,0,0,0"/>
             <ComboBox x:Name="Level" DockPanel.Dock="Left" MinWidth="112" Margin="0,0,8,0" SelectedIndex="0">
                 <ComboBoxItem Content="全部日志"/><ComboBoxItem Content="警告与错误"/><ComboBoxItem Content="插件加载"/>

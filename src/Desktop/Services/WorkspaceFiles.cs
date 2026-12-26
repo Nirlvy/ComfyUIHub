@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Hub;
 
 /// <summary>Keep media paths stable across version changes. Never copy or relocate existing media.</summary>
-internal sealed class WorkspaceFiles(string parent, WorkspaceItem workspace)
+internal sealed class WorkspaceFiles(string parent, WorkspaceItem workspace, bool preview = false)
 {
     internal static readonly string[] Categories =
     [
@@ -13,7 +13,10 @@ internal sealed class WorkspaceFiles(string parent, WorkspaceItem workspace)
         "controlnet", "embeddings", "upscale_models", "model_patches", "audio_encoders"
     ];
 
-    private static string Subfolder(string parent, string name)
+    private string Subfolder(string parent, string name) =>
+        preview ? Path.Combine(parent, name) : EnsureFolder(parent, name);
+
+    private static string EnsureFolder(string parent, string name)
     {
         string path = Path.Combine(Scanner.CheckedPath(parent), name);
         if (!Directory.Exists(path)) Directory.CreateDirectory(path);
@@ -57,15 +60,17 @@ internal sealed class WorkspaceFiles(string parent, WorkspaceItem workspace)
         if (category is "input" or "output")
             return Previous(category) ?? Subfolder(Personal, category);
         if (category != "models") throw new ArgumentException("未知的资源目录。");
-        return SharedModels(parent);
+        if (!preview) return SharedModels(parent);
+        string previous = Path.Combine(Library, "models");
+        return Directory.Exists(previous) ? Scanner.CheckedPath(previous) : Path.Combine(parent, "models");
     }
 
     internal static string SharedModels(string parent)
     {
         string previous = Path.Combine(parent, "ComfyUI-HubData", "models");
-        string models = Directory.Exists(previous) ? Scanner.CheckedPath(previous) : Subfolder(parent, "models");
+        string models = Directory.Exists(previous) ? Scanner.CheckedPath(previous) : EnsureFolder(parent, "models");
         foreach (var key in Categories)
-            Subfolder(models, key);
+            EnsureFolder(models, key);
         return models;
     }
 
@@ -108,6 +113,9 @@ internal sealed class WorkspaceFiles(string parent, WorkspaceItem workspace)
         }
         if (config.Count == 0) return;
         var file = Path.Combine(Personal, "hub-model-paths.yaml");
+        info.ArgumentList.Add("--extra-model-paths-config");
+        info.ArgumentList.Add(file);
+        if (preview) return;
         var temporary = file + "." + Guid.NewGuid().ToString("N");
         try
         {
@@ -116,8 +124,6 @@ internal sealed class WorkspaceFiles(string parent, WorkspaceItem workspace)
             File.Move(temporary, file, true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
-        info.ArgumentList.Add("--extra-model-paths-config");
-        info.ArgumentList.Add(file);
     }
 
     internal ProcessStartInfo Launch(RuntimeGroup group, int port, bool openBrowser,

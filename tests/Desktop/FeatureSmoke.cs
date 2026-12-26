@@ -217,6 +217,30 @@ public partial class MainWindow
             Close();
             return;
         }
+        if (mode == "service-probes")
+        {
+            await ServiceProbeChecks();
+            Close();
+            return;
+        }
+        if (mode == "project-import")
+        {
+            await ProjectImportSmoke(Capture);
+            Close();
+            return;
+        }
+        if (mode is "local-experience" or "local-browser")
+        {
+            await LocalExperienceSmoke(Capture, mode == "local-browser");
+            Close();
+            return;
+        }
+        if (mode == "global-tasks")
+        {
+            await GlobalTasksSmoke(Capture);
+            Close();
+            return;
+        }
         if (mode == "snapshot-copy")
         {
             await SnapshotCopySmoke(Capture);
