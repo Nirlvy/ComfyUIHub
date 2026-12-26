@@ -18,6 +18,7 @@ public partial class HomePage : UserControl
         bool Enabled, bool Selected, bool Online, bool Problem, string Hint, bool LastOpened)
     {
         public string Accessible => $"{Space.Name}，{Status}，{(LastOpened ? BrowserLabel + "，" : "")}{Action}";
+        public override string ToString() => Accessible;
         public string BrowserLabel => LastOpened ? "上次打开网页" : "";
         public string Background => Selected ? "#F2F8FF" : "#FFFFFF";
         public string Border => Selected ? "#96C5F3" : "#DBE5EE";

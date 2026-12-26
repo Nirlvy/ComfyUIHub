@@ -8,6 +8,7 @@ public partial class HomePage
 {
     private sealed record RecentFile(string Path, string Name, string Summary, string Status, bool Attention, string Activity)
     {
+        public override string ToString() => $"{Name}，{Activity}，{Status}";
         public string Tint => Attention ? "#FFF1DA" : "#E2F0FF";
         public string Accent => Attention ? "#944D00" : "#075BA6";
     }
