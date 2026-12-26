@@ -53,6 +53,12 @@
             </StackPanel>
         </Border>
         <TextBlock x:Name="Summary" Style="{StaticResource Hint}" Margin="0,0,0,10"/>
+        <Expander x:Name="Storage" Visibility="Collapsed" Margin="0,0,0,10" HorizontalContentAlignment="Stretch">
+            <StackPanel Margin="12,6,12,10">
+                <TextBlock x:Name="StorageBreakdown" TextWrapping="Wrap" LineHeight="24"/>
+                <TextBlock x:Name="StorageHint" Style="{StaticResource Hint}" Margin="0,4,0,0"/>
+            </StackPanel>
+        </Expander>
         <TextBlock x:Name="Error" Style="{StaticResource Hint}" Foreground="#A33E16" Margin="0,0,0,10" Visibility="Collapsed"/>
         <Border Style="{StaticResource Surface}" Padding="5" Margin="0,0,0,10">
             <Grid>

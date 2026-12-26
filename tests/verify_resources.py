@@ -192,6 +192,53 @@ class Storage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Python"):
             catalog.expand(broken)
 
+    def test_space_counts_distinct_combinations_layers_and_snapshots_from_catalog(self):
+        self.group["sharedBytes"] = 100
+        extra = dict(self.group, id=ws.uid(), addonsId="4" * 64, addonsBytes=20, sharedBytes=120)
+        self.data["groups"].extend([extra, dict(extra, id=ws.uid())])
+        self.a["versions"][0]["privateBytes"] = 10
+        self.b["versions"][0].update(privateBytes=15, group=extra["id"])
+        self.a["versions"].append(dict(self.a["versions"][0], id=ws.uid(), privateBytes=30))
+        for work in self.data["workspaces"]:
+            work["snapshots"] = [dict(revision=work["current"], title="same", id=ws.uid(), content="5" * 64, size=8)]
+        def space():
+            return resources.inventory(self.store, self.data)["space"]
+        self.assertEqual(space(), dict(current=25, history=30, shared=120, snapshots=8, archives=0, reclaimable=0))
+        extra["commonId"] = "6" * 64
+        self.assertEqual(space()["shared"], -1)
+        extra.update(pythonId="7" * 64, torchId="8" * 64)
+        self.assertEqual(space()["shared"], 220)
+        del self.b["snapshots"][0]["size"]
+        del self.a["versions"][1]["privateBytes"]
+        self.assertEqual((space()["snapshots"], space()["history"]), (-1, -1))
+
+    def test_space_counts_archives_once_and_checks_all_aliases(self):
+        data = self.data
+        digest = hashlib.sha256(b"archive").hexdigest()
+        path = self.store / "sources" / (digest + ".zip")
+        path.parent.mkdir()
+        path.write_bytes(b"archive")
+        pin = dict(digest=digest, kind="GitHub", label="test", repo="example/plugin")
+        data["pluginArchives"] = {resources.plugin_key(name, pin): dict(name=name, pin=pin)
+                                  for name in ("demo", "another")}
+        pkg = dict(name="sample", version="1", sha256=hashlib.sha256(b"wheel").hexdigest(),
+                   filename="sample-1-py3-none-any.whl")
+        data["wheels"] = {pkg["sha256"]: pkg}
+        wheel = resources.wheel_path(self.store, pkg)
+        wheel.parent.mkdir(parents=True)
+        wheel.write_bytes(b"wheel")
+        def sizes():
+            space = resources.inventory(self.store, data)["space"]
+            return space["archives"], space["reclaimable"]
+        self.assertEqual(sizes(), (12, 12))
+        data["cores"] = {digest: pin}
+        self.assertEqual(sizes(), (12, 5))
+        del data["cores"]
+        self.a["versions"][0]["sources"]["demo"] = pin
+        self.assertEqual(sizes(), (12, 5))
+        self.b["versions"][0].update(packages={"sample": "1"}, wheelIds={"sample": pkg["sha256"]})
+        self.assertEqual(sizes(), (12, 0))
+
     def test_first_use_can_import_and_remove_before_any_runtime_exists(self):
         target = self.parent / "empty"
         target.mkdir()

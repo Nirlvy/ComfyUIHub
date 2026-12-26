@@ -27,10 +27,13 @@ public partial class WorkflowPanel
         included = [];
         if (IndexButton == null) return;
         IndexButton.Content = "工作区分析";
-        SingleFile.Visibility = Visibility.Visible;
+        SingleFile.Visibility = SingleHeader.Visibility = Visibility.Visible;
+        BatchHeader.Visibility = Visibility.Collapsed;
         IndexView.Visibility = IndexBody.Visibility = Visibility.Collapsed;
         FileSelection.Children.Clear();
+        SetBatch([]);
         OmitPlugins.Children.Clear();
+        UpdateButtons();
     }
 
     private async void ToggleIndex(object sender, RoutedEventArgs e)
@@ -43,8 +46,9 @@ public partial class WorkflowPanel
     {
         if (host == null || selected is not { } current) return;
         CloseIndex();
-        IndexView.Visibility = Visibility.Visible;
-        SingleFile.Visibility = Visibility.Collapsed;
+        BatchHeader.Visibility = IndexView.Visibility = Visibility.Visible;
+        SingleFile.Visibility = SingleHeader.Visibility = Visibility.Collapsed;
+        UpdateButtons();
         IndexButton.Content = "返回单文件";
         IndexView.ScrollToHome();
         IndexTitle.Text = current.Name + "  ·  正在分析工作流…";
@@ -80,7 +84,9 @@ public partial class WorkflowPanel
             var data = comparisons[0].Inventory;
             var live = Owner.Run.NodesFor(current) == currentEndpoint ? registry : null;
             var all = await Task.Run(() => WorkflowAdvice.Analyze(current, scan.Files, data, scan.Complete, token, live), token);
+            var usage = await Task.Run(() => WorkflowUsage.Describe(current, scan.Files, data, scan.Complete, token, all), token);
             token.ThrowIfCancellationRequested();
+            UsageSummary.Text = usage;
             index = scan;
             var files = scan.Files;
             IndexTitle.Text = $"{current.Name}  ·  {files.Length} 份工作流   /   {files.Count(f => f.Error != null)} 份异常";
@@ -98,7 +104,7 @@ public partial class WorkflowPanel
                 box.Click += async (_, _) => await RefreshComparison();
                 FileSelection.Children.Add(box);
             }
-            AdviceText.Text = Section("待补齐 · 返回单文件核对后可预览", all.Missing) +
+            AdviceText.Text = Section("待补齐 · 勾选文件后可合并预览", all.Missing) +
                 Section("需人工核对", all.Uncertain) +
                 Section("保留", all.Retained) + (all.Candidates.Length == 0 ? "没有可建议停用的插件。" :
                 "全部工作流未见引用，建议先在副本停用  ·  " + string.Join("、", all.Candidates));
@@ -137,24 +143,29 @@ public partial class WorkflowPanel
             .Select(c => (string)c.Tag).ToHashSet();
         included = [];
         var files = index.Files.Where(f => chosen.Contains(f.File)).ToArray();
+        BatchRuntime.Text = "";
         OmitPlugins.Children.Clear();
         CopySummary.Text = "选择要带入副本的工作流。";
         CopyStatus.Text = index.Complete ? "" : "目录为空、扫描不完整或含坏文件。请处理后重新分析。";
         UpdateButtons();
-        if (files.Length == 0) { Ranking.Text = "尚未选择工作流"; return; }
+        if (files.Length == 0) { SetBatch([]); Ranking.Text = "尚未选择工作流"; return; }
         var spaces = comparisons.ToArray();
         bool complete = index.Complete;
         Ranking.Text = "正在比较所选工作流…";
         using var cts = new CancellationTokenSource();
         var token = cts.Token;
         comparing = cts;
+        UpdateBatch();
         try
         {
             var rows = await Task.Run(() => spaces.Select(row => (row.Space, Advice: WorkflowAdvice.Analyze(
                 row.Space, files, row.Inventory, complete, token))).ToArray(), token);
+            var batch = await Task.Run(() => AnalyzeBatch(spaces[0].Space, spaces[0].Inventory.Plugins, files, token), token);
             token.ThrowIfCancellationRequested();
             ShowRanking(rows, files.Length, complete);
+            BatchRuntime.Text = DescribeRuntime(files.Select(f => f.Graph!));
             included = chosen.Order().ToArray();
+            SetBatch(batch);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) { if (!token.IsCancellationRequested) Ranking.Text = "比较失败 · " + ex.Message; }

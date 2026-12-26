@@ -19,6 +19,14 @@ foreach ($suite in 'workflow_index','batch','resources','snapshot_copy') {
 2. 设置 `$env:HUB_TEST_PLUGINS` 指向已核对的五个插件的上级目录。运行 `Invoke-HubUiCheck workflow-deps`。第一次预览可能需要联网下载 Python 包。检查两种不启动的安装方式、手动声明间接依赖、移出并清理、仅移出和单插件卸载。日志在 `build/checks/workflow-deps/result.txt`，界面截图在 `build/screenshots/dependencies-*.png`。
 3. 运行 `.\.tools\analysis\python.exe -I -B -X utf8 tests/verify_workflow_dependencies.py`。核对受管文件摘要、手动包和对照工作区，将清理前快照恢复成测试副本，比较原工作流、插件、包、补装记录和保护标记。
 
+## Civitai 公开样本
+
+使用开发用 Debug 程序和下节的 `Invoke-HubUiCheck`。样本清单 `tests/civitai-samples.json` 的键是公开版本号，记录项目号、原始文件 SHA-256 和预期图数。仓库不附工作流、模型或插件。按需从 `https://civitai.com/models/{model}?modelVersionId={version}` 取得对应版本的工作流原文件，放在 `build/checks/civitai-lab/{version}.data`。
+
+1. 运行 `.\.tools\analysis\python.exe -I -B -X utf8 tests/prepare_civitai.py`，只校验本机已有归档，按归档中 JSON 顺序生成数字文件名。运行 `Invoke-HubUiCheck workflow-survey`，检查合成的来源冲突、改名、精简估算以及公开样本。对照 `build/checks/civitai-lab/survey.json` 检查每份文件的 `error` 及 `unknown`。全套为 11 份归档、37 份 JSON。
+2. 实装只需版本 2879736 和 819999。准备好 `build/checks/local-experience` 后，仅在测试库不存在时运行 `.\.tools\analysis\python.exe -I -B -X utf8 tests/prepare_experience.py workflow-batch`。将 `$env:HUB_TEST_PLUGINS` 设为已核对的 ComfyUI-GGUF、ComfyUI-KJNodes 和 ComfyUI-VideoHelperSuite 本机目录的共同上级。此组测试依赖 KJNodes 声明 opencv-python-headless、VideoHelperSuite 声明 opencv-python。插件版本不同可能改变预期。
+3. 运行 `Invoke-HubUiCheck workflow-batch`。在临时 CPU 库验证冲突提示、无服务安装、逐份移出、共享引用、手动保留、对照工作区和空间统计。允许解析和下载 Python 包。查看 `build/checks/workflow-batch/result.txt` 和 `build/screenshots/batch-*.png`。再次运行会新建另一份独立工作区。
+
 ## 本机体验检查
 
 在 Debug 编译后运行。前三个检查只使用临时项目、合成任务和回环测试服务。`prepare_experience.py` 只读本地 CPU 测试样本的干净模板与共享层，在 `build/checks/local-experience` 新建两套工作区，不导入现有工作区。仅在该目录尚不存在时执行准备命令。该准备脚本需要本机现成的 CPU 测试样本。

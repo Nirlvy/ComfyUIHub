@@ -50,6 +50,7 @@ internal sealed class WorkflowGraph
     internal List<WorkflowNode> Nodes { get; } = [];
     internal int Total { get; private set; }
     internal int Subgraphs { get; private set; }
+    internal int LegacyGroups { get; private set; }
     internal bool Api { get; private set; }
 
     private WorkflowGraph(CancellationToken token) => this.token = token;
@@ -100,6 +101,14 @@ internal sealed class WorkflowGraph
     private void Collect(JsonElement graph, int depth)
     {
         if (depth > 16) throw new InvalidDataException("子图定义嵌套过深。");
+        var groups = graph.Get("extra").Get("groupNodes");
+        if (groups.ValueKind == JsonValueKind.Object)
+            foreach (var pair in groups.EnumerateObject())
+            {
+                if (definitions.Count >= 1024 || !definitions.TryAdd("workflow/" + pair.Name, pair.Value))
+                    throw new InvalidDataException("旧版分组过多或存在重复名称。");
+                Collect(pair.Value, depth + 1);
+            }
         foreach (var child in graph.Get("definitions").Get("subgraphs").Items())
         {
             if (definitions.Count >= 1024 || !definitions.TryAdd(Key(child.Get("id")), child))
@@ -225,15 +234,18 @@ internal sealed class WorkflowGraph
         return result;
     }
 
-    private void Visit(JsonElement graph, string prefix, bool disabled, Dictionary<string, string?> exposed)
+    private void Visit(JsonElement graph, string prefix, bool disabled, Dictionary<string, string?> exposed, bool legacy = false)
     {
         var instances = new HashSet<string>();
         var ids = new HashSet<string>();
         if (graph.Get("nodes").ValueKind != JsonValueKind.Array) throw new InvalidDataException("子图缺少节点列表。");
+        int position = 0;
         foreach (var node in graph.Get("nodes").Items())
         {
             CountNode();
-            string id = Key(node.Get("id"));
+            // Legacy members can all have id = -1. Link tuples refer to their index.
+            string id = legacy ? node.Get("index").Index(position).ToString() : Key(node.Get("id"));
+            position++;
             if (!ids.Add(id)) throw new InvalidDataException("同一层工作流包含重复节点编号。");
             string key = prefix + id;
             string type = Name(node.Get("type"));
@@ -244,14 +256,19 @@ internal sealed class WorkflowGraph
                     throw new InvalidDataException("发现循环引用或嵌套超过 16 层的子图，请检查工作流。");
                 instances.Add(id);
                 Subgraphs++;
-                Visit(definition, key + "/", skipped, Exposed(definition, node, exposed));
+                if (type.StartsWith("workflow/", StringComparison.Ordinal))
+                {
+                    LegacyGroups++;
+                    Visit(definition, key + "/", skipped, [], true);
+                }
+                else Visit(definition, key + "/", skipped, Exposed(definition, node, exposed));
                 expanding.Remove(type);
                 continue;
             }
 
             var props = node.Get("properties");
             Nodes.Add(new(key, type, SafeLabel(props.Get("cnr_id")), SafeLabel(props.Get("aux_id"), true),
-                skipped, Selector.For(type).Select(s => Option(type, node, s, exposed)).ToArray(), SafeLabel(props.Get("ver"))));
+                skipped, legacy ? [] : Selector.For(type).Select(s => Option(type, node, s, exposed)).ToArray(), SafeLabel(props.Get("ver"))));
         }
 
         string entry = graph.Get("inputNode").Get("id").Id() ?? "-10";
@@ -259,10 +276,14 @@ internal sealed class WorkflowGraph
         foreach (var link in graph.Get("links").Items())
         {
             bool tuple = link.ValueKind == JsonValueKind.Array && link.GetArrayLength() >= 5;
-            var from = Key(tuple ? link[1] : link.Get("origin_id"));
-            var to = Key(tuple ? link[3] : link.Get("target_id"));
-            int output = (tuple ? link[2] : link.Get("origin_slot")).Index();
-            int input = (tuple ? link[4] : link.Get("target_slot")).Index();
+            // External sockets in old groups aren't internal nodes. Do not guess widget overrides.
+            if (legacy && tuple && (link[0].ValueKind == JsonValueKind.Null || link[2].ValueKind == JsonValueKind.Null))
+                continue;
+            int start = legacy ? 0 : 1;
+            var from = Key(tuple ? link[start] : link.Get("origin_id"));
+            var to = Key(tuple ? link[start + 2] : link.Get("target_id"));
+            int output = (tuple ? link[start + 1] : link.Get("origin_slot")).Index();
+            int input = (tuple ? link[start + 3] : link.Get("target_slot")).Index();
             var source = prefix != "" && from == entry ? prefix + "$in" + output :
                 prefix + from + (instances.Contains(from) ? "/$out" + output : "");
             var target = prefix != "" && to == exit ? prefix + "$out" + input :

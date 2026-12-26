@@ -76,7 +76,7 @@
                                   AutomationProperties.Name="安装方式" SelectionChanged="DestinationChanged">
                             <ComboBoxItem Content="当前工作区 · 先保存快照，不启动"/>
                             <ComboBoxItem Content="新建副本 · 不启动"/>
-                            <ComboBoxItem Content="新建副本 · 启动临时服务验证"/>
+                            <ComboBoxItem x:Name="VerifyCopy" Content="新建副本 · 启动临时服务验证"/>
                         </ComboBox>
                         <TextBlock x:Name="InstallNote" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,0,0,8"/>
                         <CheckBox x:Name="ManageLocal" Content="本次本地插件参与清理预览（不勾选则保护）"

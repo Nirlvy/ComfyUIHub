@@ -13,7 +13,7 @@ public sealed record WorkspaceRequest(string Parent, string Action, string? Name
     string? Component = null, string? Repo = null, string? Ref = null, string? Local = null,
     string? Review = null, bool? Locked = null, string? Job = null, string? Template = null,
     string? Note = null, BatchChoice[]? Choices = null, WorkflowTarget? Workflow = null, string? Artifact = null,
-    WorkflowScope? Scope = null, bool ManageLocal = false);
+    WorkflowScope? Scope = null, bool ManageLocal = false, WorkflowBatch[]? Workflows = null);
 public sealed record NetworkSettings(string Mode, string Proxy, string? Task = null,
     string[]? PypiMirrors = null, string[]? TorchMirrors = null);
 public sealed record Transfer(string Stage, string Item, string Source, long Offset, long Size,
@@ -113,8 +113,11 @@ public sealed record RepositoryItem(string Kind, string Key, string Name, string
     [JsonIgnore] public string VersionText => Version == "本地副本" && Key.Length > 8 ? "本地 · " + Key[..8] : Version;
     [JsonIgnore] public string References => $"{History.Length} / {Snapshots.Length}";
 }
-public sealed record RepositoryInfo(RepositoryItem[] Items, int Pending);
-public sealed record WorkflowOrigin(string File, string Digest, string[] Packages);
+public sealed record RepositorySpace(long Current, long History, long Shared, long Snapshots, long Archives, long Reclaimable);
+public sealed record RepositoryInfo(RepositoryItem[] Items, int Pending, RepositorySpace? Space = null);
+public sealed record WorkflowBatch(string File, string Digest, BatchChoice[] Choices);
+public sealed record OriginFile(string File, string Digest);
+public sealed record WorkflowOrigin(string File, string Digest, string[] Packages, OriginFile[]? Files = null);
 public sealed record RemovalReview(string Id, string[] Plugins, string[] Packages, string[] Retained);
 public sealed record QueryResult(ReleaseOption[]? Options, string? Warning, MatchInfo[]? Matches,
     ChangeReview? Review, CacheInfo? Cache, BatchReview? Batch = null, SnapshotCheck? SnapshotCheck = null,
@@ -145,7 +148,7 @@ internal static class WorkspaceService
             Scanner.CheckedPath(request.Wheel ?? "");
 
         if (request.Local != null) Scanner.CheckedPath(request.Local);
-        foreach (var choice in request.Choices ?? [])
+        foreach (var choice in (request.Choices ?? []).Concat((request.Workflows ?? []).SelectMany(f => f.Choices)))
             if (choice.Local != null) Scanner.CheckedPath(choice.Local);
         string home = Path.Combine(AppContext.BaseDirectory, "analysis");
         var info = new ProcessStartInfo(Path.Combine(home, "python.exe"))

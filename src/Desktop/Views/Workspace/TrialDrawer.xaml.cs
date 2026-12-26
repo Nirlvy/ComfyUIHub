@@ -16,6 +16,7 @@ public partial class TrialDrawer : UserControl
     private WorkflowChoice? choice;
     private WorkspaceRequest? reviewed;
     private BatchReview? plan;
+    private int pendingItems;
     private string? local, completedId, previewControl;
     private bool cancelled;
     private System.Windows.IInputElement? previousFocus;
@@ -162,14 +163,16 @@ public partial class TrialDrawer : UserControl
         if (!Progress.IsIndeterminate) Progress.Value = 100d * t.Done / t.Total;
     }
 
-    internal async Task<BatchReview?> Preview(WorkspacePage page, WorkspaceRequest request)
+    internal async Task<BatchReview?> Preview(WorkspacePage page, WorkspaceRequest request, int pendingBatch = 0)
     {
         ShowPanel(page);
         reviewed = null;
         plan = null;
         Panel(Screen.Resolving, "预览变更", "", "取消解析");
         Step.Text = "核对来源与依赖";
-        Explain.Text = $"正在读取 {request.Choices!.Length} 个插件的声明…";
+        pendingItems = request.Workflow?.Pending ?? pendingBatch;
+        Explain.Text = request.Workflows is { } files ? $"正在合并 {files.Length} 份工作流的插件与 Python 依赖…" :
+            $"正在读取 {request.Choices!.Length} 个插件的声明…";
         Hint.Text = "仅解析与缓存源码，不运行插件。原工作区保持不变。";
         host.Previewing = true;
         host.Render();
@@ -216,6 +219,8 @@ public partial class TrialDrawer : UserControl
             unique = baseName + " · 副本 " + (++index);
         Panel(Screen.Confirm, "补齐工作流依赖", "安装到当前工作区");
         Destination.SelectedIndex = 0;
+        VerifyCopy.Visibility = Show(reviewed?.Workflows == null);
+        VerifyCopy.IsEnabled = reviewed?.Workflows == null;
         ManageLocal.IsChecked = false;
         NewName.Text = unique;
         PluginGroup.Header = $"插件    +{value.Plugins.Length}";
@@ -230,7 +235,7 @@ public partial class TrialDrawer : UserControl
             $"复用 {group.Packages.Count} 个共享包，保留原有 {host.Item!.Active.Packages.Count} 个私有包。";
         SizeInfo.Text = value.Issues.Length > 0 ? "请返回调整插件来源、版本或勾选范围，再重新预览。" :
             $"预计下载 {Package.FormatSize(value.DownloadBytes)}    ·    建议预留 {Package.FormatSize(value.Required)}";
-        int pending = reviewed?.Workflow?.Pending ?? 0;
+        int pending = pendingItems;
         var summary = value.Packages.Where(p => p.Added && p.Owners.Length > 1)
             .Select(p => $"{p.Name} 由 {p.Owners.Length} 个插件共用，仅安装一份。");
         Warnings.Text = string.Join("\n", summary.Concat(value.Warnings).Prepend(pending > 0 ?
@@ -248,10 +253,14 @@ public partial class TrialDrawer : UserControl
         if (plan == null || reviewed == null) return;
         bool current = Destination.SelectedIndex == 0, trial = Destination.SelectedIndex == 2;
         CopyLabel.Visibility = NewName.Visibility = Show(!current);
-        ManageLocal.Visibility = Show(!trial && reviewed.Choices!.Any(c => c.Local != null));
+        ManageLocal.Visibility = Show(!trial && (reviewed.Choices?.Any(c => c.Local != null) == true ||
+            reviewed.Workflows?.Any(f => f.Choices.Any(c => c.Local != null)) == true));
         InstallNote.Text = trial ? "将执行插件代码，检查节点注册和选项，不提交生成任务。" :
             (current ? $"安装到「{host.CurrentName}」。可通过快照恢复。" : "保留原工作区。") +
             "仅核对依赖，节点和画布待启动验证。";
+        if (reviewed.Workflows is { } flows)
+            InstallNote.Text = $"合并 {flows.Length} 份工作流   ·   {string.Join("、", flows.Take(3).Select(f => f.File))}" +
+                (flows.Length > 3 ? " 等" : "") + "\n" + InstallNote.Text;
         Primary.Content = current ? "安装到当前工作区" : trial ? "试装并启动验证" : "安装到副本";
         var name = NewName.Text.Trim();
         string error = plan.Issues.Length > 0 ? string.Join("\n", plan.Issues) :
@@ -261,7 +270,7 @@ public partial class TrialDrawer : UserControl
             host.CurrentCatalog.Workspaces.Any(w => w.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?
             "工作区名称已使用，请换一个名称。" : "";
         Warn(error);
-        Primary.IsEnabled = error == "" && plan.Id.Length > 0;
+        Primary.IsEnabled = error == "" && plan.Id.Length > 0 && !(trial && reviewed.Workflows != null);
         Badge.Text = plan.Issues.Length > 0 ? "暂不能安装" : trial ? "将启动验证" : "不启动服务";
     }
 
@@ -301,7 +310,7 @@ public partial class TrialDrawer : UserControl
                 Stats.ItemsSource = new Dictionary<string, string> {
                     ["新增插件"] = $"{plan.Plugins.Length} 个", ["新增私有包"] = $"{plan.Packages.Count(p => p.Added)} 个" };
                 Hint.Text = "未启动 ComfyUI。节点注册、选项与画布效果待验证。";
-                if (reviewed.Workflow!.Pending > 0) Warn($"另有 {reviewed.Workflow.Pending} 项未纳入本次安装。");
+                if (pendingItems > 0) Warn($"另有 {pendingItems} 项未纳入本次安装。");
                 return;
             }
             if (!ok || created?.Active.Trial is not { } result)

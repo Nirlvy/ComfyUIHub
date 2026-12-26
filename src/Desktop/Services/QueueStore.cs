@@ -44,7 +44,7 @@ internal sealed class QueueStore(string parent)
         {
             if (row?.Request == null || !Guid.TryParseExact(row.Id, "N", out _) || !ids.Add(row.Id) ||
                 row.Request.Local != null || row.Request.Wheel != null || row.Request.Choices != null ||
-                row.Request.Workflow != null || !Supports(row.Request.Action) ||
+                row.Request.Workflow != null || row.Request.Workflows != null || !Supports(row.Request.Action) ||
                 row.Title == null || row.Detail == null || row.Message == null || row.Updated == null)
                 throw new InvalidDataException("任务记录无效，已停止排队。请核对 HubTasks.json。");
             bool committed = catalog.Receipts?.Contains(row.Id) == true;

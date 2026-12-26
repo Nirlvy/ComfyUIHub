@@ -6,20 +6,30 @@ namespace Hub;
 // Only these reviewed provider IDs have a default repository. Unknown identifiers remain search hints.
 internal sealed class WorkflowChoice : INotifyPropertyChanged
 {
-    private sealed record Source(string UserHint, string Glyph, string Color, string Tint);
+    private sealed record Source(string UserHint, string Glyph, string Color, string Tint, bool Preselect = true);
     private static readonly Dictionary<string, Source> Known = new(StringComparer.OrdinalIgnoreCase)
     {
         ["ComfyUI-PerfectVideoResolution"] = new("设置视频宽高", "\uE9A6", "#056AC9", "#E2F0FF"),
         ["ComfyUI-Pixaroma"] = new("种子、计时和视频保存等节点", "\uE8B2", "#6753C9", "#F0EAFF"),
         ["ComfyUI-QwenVL-Mod"] = new("解析视频提示词 · QwenVL_Unified", "\uE8BD", "#007E78", "#DDF5F2"),
-        ["rgthree-comfy"] = new("画布标签和分组开关", "\uE9D9", "#C8336C", "#FFE8F0"),
+        ["rgthree-comfy"] = new("画布控件、图像对比和 LoRA 加载", "\uE9D9", "#C8336C", "#FFE8F0"),
+        ["ComfyUI-KJNodes"] = new("图像、视频和画布变量 · 请核对来源与版本后勾选", "\uE8B2", "#2260A0", "#E6F1FF", false),
+        ["controlaltai-nodes"] = new("图像尺寸和采样工具", "\uE9A6", "#056AC9", "#E2F0FF"),
+        ["comfyui-image-saver"] = new("保存图像和生成参数 · 请核对后勾选", "\uE8B2", "#2260A0", "#E6F1FF", false),
+        ["ComfyUI-DeGrid"] = new("VAE 去网格 · 请核对后勾选", "\uE8B2", "#2260A0", "#E6F1FF", false),
+        ["z-tipo-extension"] = new("TIPO 提示词扩展 · 请核对后勾选", "\uE8B2", "#2260A0", "#E6F1FF", false),
+        ["ComfyUI-Easy-Use"] = new("流程控制和辅助工具", "\uE913", "#2166A1", "#E6F1FF"),
+        ["ComfyUI-Impact-Pack"] = new("检测、分割与细节处理", "\uE9D2", "#6753C9", "#F0EAFF"),
+        ["ComfyUI-Impact-Subpack"] = new("目标检测器支持", "\uE9D2", "#6753C9", "#F0EAFF"),
         ["RES4LYF"] = new("提供额外调度器选项", "\uE9D2", "#AE6100", "#FFF0DA"),
         ["ComfyUI-GGUF"] = new("加载 GGUF 权重", "\uE7B8", "#005FB0", "#E5F1FF"),
         ["ComfyUI-Custom-Scripts"] = new("扩展画布功能", "\uE713", "#146D90", "#E0F2FC"),
-        ["ComfyUI-VideoHelperSuite"] = new("视频读写与处理", "\uE8B2", "#6753C9", "#F0EAFF")
+        ["ComfyUI-VideoHelperSuite"] = new("视频读写 · 请核对来源与版本后勾选", "\uE8B2", "#6753C9", "#F0EAFF", false)
     };
 
     public WorkflowFinding Item { get; }
+    public string? Usage { get; internal set; }
+    public bool HasUsage => Usage != null;
     public string Name => Item.Component ?? Item.Search ?? Item.Title;
     private readonly Source? known;
     public string Icon => known?.Glyph ?? "\uE74C";
@@ -65,9 +75,9 @@ internal sealed class WorkflowChoice : INotifyPropertyChanged
     internal WorkflowChoice(WorkflowFinding item)
     {
         Item = item;
-        known = Known.GetValueOrDefault(Name);
-        Repo = WorkflowProviders.DefaultRepo(Name);
-        picked = Selectable && Item.Area != WorkflowArea.Skipped && known != null;
+        known = Selectable ? Known.GetValueOrDefault(Name) : null;
+        Repo = Selectable ? WorkflowProviders.DefaultRepo(Name) : null;
+        picked = Selectable && Item.Area != WorkflowArea.Skipped && known?.Preselect == true && Repo != null;
     }
 
     internal void SetSource(string? repo, string? commit, string? path)
@@ -87,6 +97,9 @@ internal sealed class WorkflowChoice : INotifyPropertyChanged
             {
                 var first = group.First();
                 if (!first.Ready) throw new InvalidDataException($"请点击 {first.Name} 指定仓库或本地来源。");
+                if (group.Any(r => !string.Equals(first.Repo, r.Repo, StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals(first.Local, r.Local, StringComparison.OrdinalIgnoreCase) || first.Ref != r.Ref))
+                    throw new InvalidDataException($"{first.Name} 选择了不同的来源或版本，请统一后再预览。");
                 return new BatchChoice(first.Name, first.Repo, first.Ref, first.Local,
                     group.Where(r => r.Item.Area != WorkflowArea.Canvas).SelectMany(r => r.Item.Types ?? []).Distinct().ToArray(),
                     group.Select(r => r.Item.Requirement).OfType<TrialOption>().Distinct().ToArray(),

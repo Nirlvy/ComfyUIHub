@@ -225,6 +225,18 @@ public partial class MainWindow
             Close();
             return;
         }
+        if (mode == "workflow-batch")
+        {
+            await WorkflowBatchSmoke(Capture);
+            Close();
+            return;
+        }
+        if (mode == "workflow-survey")
+        {
+            SurveyWorkflows();
+            Close();
+            return;
+        }
         if (mode == "workflow-deps")
         {
             await WorkflowDependencies(Capture);

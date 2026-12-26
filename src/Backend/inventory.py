@@ -389,6 +389,10 @@ def main():
     if request.get("plan") is None and (root / "venv").is_dir():
         import node_index
         node_index.collect(inventory.core / "custom_nodes", result["plugins"])
+        # For per-workspace estimates only read RECORDs from this private layer.
+        site = root / "venv/Lib/site-packages"
+        inventory.measure([p for p in result["packages"] if p["name"] in inventory.dist_dirs
+                           and inventory.dist_dirs[p["name"]].parent == site])
     sys.stdout.buffer.write(json.dumps(dict(protocol=1, python=inventory.py, **result), ensure_ascii=False).encode("utf-8") + b"\n")
 
 

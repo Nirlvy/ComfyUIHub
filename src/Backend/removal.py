@@ -9,6 +9,20 @@ import workspace as ws
 from releases import require
 
 
+KJ = "comfyui-kjnodes"
+RGTHREE = "rgthree-comfy"
+
+
+def canvas_providers(types):
+    # Front-end controls may have no Python declarations or saved provider IDs.
+    providers = set()
+    if types & {"GetNode", "SetNode"}:
+        providers.add(KJ)
+    if any(key.casefold().endswith("(rgthree)") for key in types):
+        providers.add(RGTHREE)
+    return providers
+
+
 def state(item, prev, folder):
     prefs = snapshots.preference_state(folder)
     require(prefs is not None and ws.matches_revision(folder, prev), "工作区文件有变化，请先核对当前版本。")
@@ -18,7 +32,9 @@ def state(item, prev, folder):
 
 def candidates(item, prev, group, folder, files, refs, target, explicit):
     require(isinstance(refs, dict) and refs.keys() == files.keys()
-            and all(isinstance(names, list) for names in refs.values()), "工作流目录已变化，请重新检查。")
+            and all(isinstance(names, list) and all(isinstance(n, str) for n in names)
+                    for names in refs.values()), "工作流目录已变化，请重新检查。")
+    refs = {file: {name.casefold() for name in names} for file, names in refs.items()}
     remaining = files.keys() - {target}
     excluded, retained = [], []
     private = set(prev["plan"]["plugins"]) - set(group["plan"]["plugins"])
@@ -27,12 +43,23 @@ def candidates(item, prev, group, folder, files, refs, target, explicit):
     origins = prev.get("workflowOrigins", {})
     option_keys = {o["value"] for rec in origins.values() for o in rec["options"]}
     types_used, aliases_used, values = slim.raw_references(folder, {"files": files}, remaining, option_keys)
-    canvas = any(key.casefold().endswith("(rgthree)") for key in types_used)
+    canvas = canvas_providers(types_used)
+    aliases_used.update(canvas)
+    # Legacy groups can override selectors that are absent from their inner nodes.
+    uncertain = any("?" in refs[f] for f in remaining) or any(key.startswith("workflow/") for key in types_used)
     budget = [16 * 1024**2, 12000]
     for name in sorted(prev["sources"].keys() - {releases.CORE}):
         pin = prev["sources"][name]
         origin = origins.get(name, {})
-        used = sorted(f for f in remaining if name in refs[f] or files[f] == origin.get("digest"))
+        # Hash matches survive renames. Never infer ownership from a basename alone.
+        digests = {rec["digest"] for rec in origin.get("files", [])}
+        if origin:
+            digests.add(origin["digest"])
+        aliases = set()
+        for repo in (name, pin.get("repo"), item.get("bindings", {}).get(name)):
+            if repo:
+                aliases.update((repo.casefold(), repo.split("/")[-1].casefold()))
+        used = sorted(f for f in remaining if aliases & refs[f] or files[f] in digests)
         reason = None
         if used:
             reason = "仍在使用 · " + "、".join(used[:3])
@@ -44,22 +71,20 @@ def candidates(item, prev, group, folder, files, refs, target, explicit):
             reason = "未选择卸载"
         elif not explicit and (not origin or not origin["source"] or origin["source"] != pin["digest"]):
             reason = "手动安装或无工作流安装记录"
-        elif not explicit and name not in refs[target] and origin["digest"] != files[target]:
+        elif not explicit and name.casefold() not in refs[target] and files[target] not in digests:
             reason = "与这份工作流无明确关联"
-        elif any("?" in refs[f] for f in remaining):
+        elif uncertain:
             reason = "其他工作流有无法识别的引用"
         elif remaining:
             # Independent veto on the reviewed bytes, including unused subgraphs and bypassed nodes.
             keys, _ = node_index.declarations(folder / "ComfyUI/custom_nodes" / name, budget)
             types = set(keys) | set(origin.get("nodes", []))
-            aliases = set()
-            for repo in (name, pin.get("repo"), item.get("bindings", {}).get(name)):
-                if repo:
-                    aliases.update((repo.casefold(), repo.split("/")[-1].casefold()))
             options = {opt["value"] for opt in origin.get("options", [])}
             if not (types or options or origin.get("canvas")):
                 reason = "缺少可核对的节点声明"
-            elif types & types_used or aliases & aliases_used or options & values or (origin.get("canvas") and canvas):
+            elif canvas and origin.get("canvas") and aliases.isdisjoint({KJ, RGTHREE}):
+                reason = "无法核对其他工作流的画布控件来源"
+            elif types & types_used or aliases & aliases_used or options & values:
                 reason = "其他工作流的节点、画布或选项仍有引用"
         if reason:
             retained.append(f"{name} · {reason}")

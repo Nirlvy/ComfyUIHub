@@ -54,6 +54,7 @@ def fixture(parent, *, interpreter=False):
             ws.make_env(folder, [store / k / group[k + "Id"] for k in ("python", "torch", "common")], group["python"])
         else:
             (folder / "venv/Lib/site-packages").mkdir(parents=True)
+            (folder / "venv/Lib/site-packages/_hub.pth").write_text("# synthetic environment\n")
             (folder / "venv/pyvenv.cfg").write_text("version = 3.13.17\n")
         (core / "custom_nodes").mkdir(parents=True)
         (core / "main.py").write_text("raise RuntimeError('test data must not run')")
@@ -186,6 +187,51 @@ class IndexTests(unittest.TestCase):
         return ws.action(dict(self.request, action="removal-review", component=plugin,
                               name=file, scope=scope))["result"]["removal"]
 
+    def test_batch_shared_canvas_reference_survives_rename_then_last_detach(self):
+        def extension(name):
+            path = self.parent / name
+            path.mkdir()
+            (path / "__init__.py").write_text("raise AssertionError('do not import')\n")
+            (path / "requirements.txt").write_text("torch\n")
+            return dict(component=name, local=str(path), canvas=True)
+
+        shared, solo = extension("Shared"), extension("Solo")
+        docs = [dict(file=f, digest=d, choices=[shared, solo] if f == "a.json" else [shared])
+                for f, d in self.scope["files"].items()]
+        review = ws.action(dict(self.request, action="batch-review", workflows=docs))["result"]["batch"]
+        with patch.object(ws, "probe"):
+            space = ws.action(dict(self.request, action="flow-apply", review=review["id"],
+                                   manageLocal=True))["workspaces"][0]
+        self.request["expected"] = space["current"]
+        active = self.store / "versions" / space["current"] / "ComfyUI/user/default/workflows"
+        (active / "video/a.json").rename(active / "video/renamed.json")
+        self.scope["files"]["video/renamed.json"] = self.scope["files"].pop("video/a.json")
+        # No Python node mapping for a front-end extension. Both original digests matter.
+        refs = {"a.json": ["Brush"], "video/renamed.json": ["Brush"]}
+        # If the edited document uses a canvas control and the provider is unknown, keep both.
+        edited = active / "video/renamed.json"
+        original = edited.read_bytes()
+        edited.write_bytes(b'{"nodes":[{"type":"SetNode"}]}')
+        self.scope["files"]["video/renamed.json"] = hashlib.sha256(edited.read_bytes()).hexdigest()
+        self.assertFalse(self.review_removal(file="a.json", refs=refs)["id"])
+        edited.write_bytes(original)
+        self.scope["files"]["video/renamed.json"] = hashlib.sha256(original).hexdigest()
+        plan = self.review_removal(file="a.json", refs=refs)
+        self.assertEqual(plan["plugins"], ["Solo"])
+        self.assertTrue(any("Shared" in r and "video/renamed.json" in r for r in plan["retained"]))
+
+        def make_site(folder, *_):
+            path = folder / "venv/Lib/site-packages"
+            path.mkdir(parents=True)
+            return path
+        with patch.object(ws, "make_env", side_effect=make_site), patch.object(ws, "probe"):
+            space, control = ws.action(dict(self.request, action="removal-apply", review=plan["id"]))["workspaces"]
+        self.assertEqual(control["current"], self.b["current"])
+        self.request["expected"] = space["current"]
+        self.scope["files"].pop("a.json")
+        refs.pop("a.json")
+        self.assertEqual(self.review_removal(file="video/renamed.json", refs=refs)["plugins"], ["Shared"])
+
     def test_uninstall_rechecks_scope_and_preserves_history(self):
         self.assertFalse(self.review_removal(plugin="Brush")["id"])
         self.assertFalse(self.review_removal(file="video/a.json")["id"])  # no installation provenance
@@ -221,6 +267,44 @@ class IndexTests(unittest.TestCase):
         content = b'{"nodes":[{"type":"SaveImage"}],"definitions":{"subgraphs":[{"nodes":[{"type":"Film"}]}]}}'
         (self.files / "a.json").write_bytes(content)
         self.scope["files"]["a.json"] = hashlib.sha256(content).hexdigest()
+        self.assertFalse(self.review_removal(plugin="Cinema", refs=refs)["id"])
+        self.unchanged()
+
+    def test_canvas_veto_matches_provider_and_exact_kj_control(self):
+        # Existing component names may differ from their pinned or manually bound repositories.
+        rev = self.a["versions"][0]
+        rev["sources"]["Brush"]["repo"] = "kijai/COMFYUI-KJNodes"
+        self.a["bindings"]["Cinema"] = "rgthree/rgthree-comfy"
+        rev["workflowOrigins"] = {
+            name: dict(file="a.json", digest=self.scope["files"]["a.json"], source=rev["sources"][name]["digest"],
+                       canvas=True, options=[], nodes=[]) for name in ("Brush", "Cinema")
+        }
+        with sqlite3.connect(self.store / "catalog.sqlite") as db:
+            db.execute("UPDATE catalog SET body=? WHERE id=1", (json.dumps(catalog.compact(self.data)),))
+        db.close()
+        for types, expected in [
+            (["GetNode"], ["Cinema"]),
+            (["SetNode"], ["Cinema"]),
+            (["Label (rgthree)"], ["Brush"]),
+            (["Reroute (rgthree)", "GetNode"], []),
+            (["MyGetNode", "SetNodeV2"], ["Brush", "Cinema"]),
+        ]:
+            with self.subTest(types=types):
+                content = json.dumps({"nodes": [{"type": t} for t in types]}).encode()
+                (self.files / "video/a.json").write_bytes(content)
+                self.scope["files"]["video/a.json"] = hashlib.sha256(content).hexdigest()
+                plan = self.review_removal(file="a.json", refs={"a.json": [], "video/a.json": []})
+                self.assertEqual(plan["plugins"], expected)
+        self.unchanged()
+
+    def test_keep_for_casefolded_reference_or_legacy_group_override(self):
+        refs = {"a.json": [], "video/a.json": ["cINEMA"]}
+        self.assertFalse(self.review_removal(plugin="Cinema", refs=refs)["id"])
+        refs["video/a.json"] = []
+        content = (b'{"nodes":[{"type":"workflow/Old"}],'
+                   b'"extra":{"groupNodes":{"Old":{"nodes":[{"type":"SaveImage"}]}}}}')
+        (self.files / "video/a.json").write_bytes(content)
+        self.scope["files"]["video/a.json"] = hashlib.sha256(content).hexdigest()
         self.assertFalse(self.review_removal(plugin="Cinema", refs=refs)["id"])
         self.unchanged()
 

@@ -12,6 +12,7 @@ public partial class WorkspacePage
     private readonly Dictionary<string, Dictionary<string, string[]>> builds = [];
     private readonly JsonElement wheelLock;
     internal string? Recommended => hardware?.RecommendedDevice;
+    internal HardwareReport? DetectedHardware => hardware;
     internal Task Detection { get; private set; } = Task.CompletedTask;
     private void ViewInstaller(object sender, RoutedEventArgs e)
     {

@@ -107,7 +107,21 @@ public partial class ResourcePanel : UserControl
         });
         Recover.Visibility = Show(inventory?.Pending > 0);
         Recover.Content = $"清理 {inventory?.Pending} 个中断任务目录";
+        Storage.Visibility = Show(inventory?.Space != null);
+        if (inventory?.Space is { } space) RenderStorage(space);
         UpdateButtons();
+    }
+
+    private void RenderStorage(RepositorySpace space)
+    {
+        static string Bytes(long size) => size < 0 ? "未知" : size < 1024 ? $"{size} B" : Package.FormatSize(size);
+        Storage.Header = "全库空间估算    ·    " + (space.Reclaimable == 0
+            ? "暂无可清理的独立归档" : $"可清理归档约 {Bytes(space.Reclaimable)}");
+        StorageBreakdown.Text = $"当前版本私有文件 {Bytes(space.Current)}    ·    历史版本 {Bytes(space.History)}" +
+            $"    ·    共享环境 {Bytes(space.Shared)}\n快照归档 {Bytes(space.Snapshots)}    ·    资源归档 {Bytes(space.Archives)}";
+        StorageHint.Text = "按管理库记录和归档大小估算，重复引用只计一次。未计入模型、输入输出和软件随附文件。" +
+            (space.Shared < 0 ? "现有记录无法单独核算共享层大小。" : "") +
+            (space.Reclaimable > 0 ? "\n在「插件」或「Python 包」勾选「仅可移除」，逐项核对后移出。共用归档需移出全部名称才可释放空间。" : "");
     }
 
     private void Selected(object sender, SelectionChangedEventArgs e)

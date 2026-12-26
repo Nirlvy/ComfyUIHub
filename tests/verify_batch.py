@@ -74,6 +74,116 @@ class Batch(unittest.TestCase):
     def review(self, *plugins):
         return trials.review(self.store, self.data, dict(self.request, action="batch-review", workflow=self.flow, choices=list(plugins)))
 
+    def files(self, first, second):
+        other = self.file.parent.parent / "w.json"
+        other.write_text('{"nodes":[{"type":"SaveImage"}]}')
+        return [dict(file=self.flow["file"], digest=self.flow["digest"], choices=first),
+                dict(file="w.json", digest=sources.file_digest(other), choices=second)]
+
+    def batch(self, files):
+        return trials.review(self.store, self.data, dict(self.request, action="batch-review", workflows=files))
+
+    def test_batch_reuses_provider_and_records_only_actual_origins(self):
+        a, b = self.plugin("Mixed", "numpy>=1"), self.plugin("OnlySecond", "numpy<3")
+        self.rev["packages"] = {}
+        opt = dict(type="Scheduler", field="scheduler", value="special")
+        files = self.files([dict(a, options=[opt])], [dict(a, component="MIXED", nodes=["B"], options=[opt], canvas=True), b])
+        with patch.object(trials, "_fetch", wraps=trials._fetch) as fetch, \
+                patch.object(sources, "resolve", return_value={}) as solve:
+            review = self.batch(files)
+        self.assertEqual(fetch.call_count, 2)
+        solve.assert_called_once()
+        self.assertEqual(review["packages"][0]["owners"], ["Mixed", "OnlySecond"])
+        plan = json.loads((self.store / "plans" / (review["id"] + ".json")).read_text("utf-8"))
+        self.assertNotIn("local", json.dumps(plan))
+        self.assertEqual(plan["choices"][0]["nodes"], ["B", "Mixed"])
+        self.assertEqual(plan["choices"][0]["options"], [opt])
+        self.assertTrue(plan["choices"][0]["canvas"])
+        self.write_db()
+        request = dict(self.request, review=review["id"], manageLocal=True, name="copy")
+        with patch.object(ws, "probe"), patch.object(ws, "validate", return_value={}), \
+                patch.object(trial_server, "validate", side_effect=AssertionError("must not start")):
+            self.assertRaisesRegex(ValueError, "批量", ws.action, dict(request, action="trial"))
+            ws.action(dict(request, action="flow-copy"))
+            data = ws.action(dict(request, action="flow-apply"))
+        for item in data["workspaces"]:
+            origins = item["versions"][0]["workflowOrigins"]
+            self.assertEqual(origins["Mixed"]["files"], plan["workflows"])
+            self.assertEqual(origins["OnlySecond"]["files"], plan["workflows"][1:])
+            self.assertEqual(origins["OnlySecond"]["file"], "w.json")
+            self.assertFalse(item["protected"])
+
+    def test_batch_rejects_disagreeing_sources_before_fetch(self):
+        pin = dict(component="Demo", nodes=["Node"], repo="example/repo", ref="a"*40)
+        for other in (dict(pin, repo="another/repo"), dict(pin, ref="b"*40), dict(pin, ref=None),
+                      dict(pin, local=str(self.base), repo=None, ref=None)):
+            with patch.object(trials, "_fetch", side_effect=AssertionError("no download before checks")):
+                self.assertRaisesRegex(ValueError, "来源或版本不一致", self.batch, self.files([pin], [other]))
+        self.assertRaisesRegex(ValueError, "重复选择", self.batch, self.files([pin], [])[:1] * 2)
+        self.assertRaisesRegex(ValueError, "没有勾选", self.batch, self.files([], []))
+        self.assertRaises(ValueError, self.batch, self.files([dict(pin, component="comfy-core")], []))
+        self.assertRaises(ValueError, self.batch, self.files([dict(pin, component="ComfyUI")], []))
+
+    def test_unpicked_file_stays_bound_through_review_and_apply(self):
+        self.rev["packages"] = {}
+        self.write_db()
+        files = self.files([self.plugin("Demo")], [])
+        other = self.file.parent.parent / "w.json"
+        def mutate(*args, **kwargs):
+            other.write_text('{"nodes":[]}')
+            return {}
+        with patch.object(sources, "resolve", side_effect=mutate):
+            self.assertRaisesRegex(ValueError, "工作流已移出", self.batch, files)
+        self.assertFalse((self.store / "plans").exists())
+        files = self.files(files[0]["choices"], [])
+        review = self.batch(files)
+        request = dict(self.request, action="flow-apply", review=review["id"])
+        db = self.db.read_bytes()
+        original = other.read_bytes()
+        mutate()
+        self.assertRaisesRegex(ValueError, "工作流已移出", ws.action, request)
+        other.write_bytes(original)
+        with patch.object(ws, "probe", side_effect=mutate), patch.object(ws, "validate", return_value={}):
+            self.assertRaisesRegex(ValueError, "安装期间", ws.action, request)
+        self.assertEqual(db, self.db.read_bytes())
+        self.assertEqual(list((self.store / "versions").iterdir()), [self.folder])
+
+    def test_batch_blocks_distinct_opencv_projects_before_solve(self):
+        gui = self.plugin("Viewer", "opencv_python>=4")
+        server = self.plugin("Headless", "opencv-python-headless")
+        with patch.object(sources, "resolve") as solve:
+            review = self.batch(self.files([gui], [server]))
+            self.assertFalse(review["id"])
+            for expected in ("cv2", "Viewer", "Headless", "opencv-python-headless"):
+                self.assertIn(expected, review["issues"][0])
+            self.group["packages"]["opencv-contrib-python"] = "4.7"
+            review = self.review(gui)
+            self.assertFalse(review["id"])
+            self.assertIn("已安装 4.7", review["issues"][0])
+            solve.assert_not_called()
+
+    def test_batch_checks_transitive_opencv_projects(self):
+        providers = {"opencv-python": dict(size=50, version="4.9")}
+        plugin = self.plugin("ThirdParty", "helper")
+        with patch.object(sources, "resolve", return_value=providers):
+            self.assertTrue(self.review(plugin)["id"])
+            providers["opencv-contrib-python-headless"] = dict(size=150, version="4.9")
+            review = self.review(plugin)
+            self.assertFalse(review["id"])
+            self.assertIn("间接依赖", review["issues"][0])
+            self.assertIn("opencv-contrib-python-headless", review["issues"][0])
+
+    def test_incompatible_python_and_torch_before_resolution(self):
+        self.group["packages"]["torch"] = self.group["torch"]
+        old = self.plugin("OlderPython")
+        Path(old["local"], "pyproject.toml").write_text('[project]\nrequires-python = "<3.13"\n')
+        with patch.object(sources, "resolve", side_effect=AssertionError("must fail before solving")):
+            with self.assertRaisesRegex(ValueError, r"OlderPython.*Python <3.13.*3.13.17"):
+                self.review(old)
+            review = self.review(self.plugin("NewTorch", "torch>=2.10"))
+            self.assertIn("NewTorch", review["issues"][0])
+            self.assertIn("2.9.1+cu130", review["issues"][0])
+
     def test_statically_merge_owners_and_freeze_all_installed(self):
         a, b = self.plugin("A", "opencv_python>=4\nnumpy"), self.plugin("B", "opencv-python>=3.9\nprivate==1.0")
         wheels = {"opencv-python": dict(version="4.8", size=123)}

@@ -88,8 +88,9 @@ public partial class WorkflowPanel : UserControl
     {
         IndexButton.IsEnabled = selected != null && host is { Running: false, Checking: false };
         SlimButton.IsEnabled = CanCopySelection;
+        UpdateBatch();
         ImportButton.IsEnabled = Editable;
-        RemoveButton.IsEnabled = Editable && Grid.SelectedItem is Row;
+        RemoveButton.IsEnabled = SingleFile.Visibility == Visibility.Visible && Editable && Grid.SelectedItem is Row;
         Findings.IsEnabled = Inactive.IsEnabled = host is { Running: false, Checking: false };
         if (PreviewButton != null) PreviewButton.IsEnabled = Findings.IsEnabled && CanPreview;
     }
@@ -165,6 +166,7 @@ public partial class WorkflowPanel : UserControl
             if (!info.Exists || info.LastWriteTimeUtc != modified)
                 throw new InvalidDataException("检查时文件已变化，请重新检查。");
             Report = report;
+            SingleRuntime.Text = DescribeRuntime([graph]);
             SetSelections(graph, report, workspace, row, digest);
             Present(report, warning);
             if (explicitOpen && IsVisible && ReferenceEquals(Grid.SelectedItem, row))
@@ -216,6 +218,11 @@ public partial class WorkflowPanel : UserControl
         Results.Visibility = Visibility.Visible;
         Results.ScrollToTop();
     }
+
+    private string DescribeRuntime(IEnumerable<WorkflowGraph> graphs) =>
+        host?.ActiveRuntime is { } group && host.Item is { } space ?
+            WorkflowRuntime.Describe(group, space.Active, Owner.Home.SelectedProfile, graphs,
+                host.DetectedHardware, host.RuntimeProblem(space)) : "";
 
     private void Feedback(string text)
     {

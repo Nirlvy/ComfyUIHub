@@ -72,7 +72,8 @@ public partial class WorkflowPanel
 
     internal void SetSource(WorkflowChoice chosen, string? repo, string? commit, string? local)
     {
-        foreach (var row in options.Where(r => r.Selectable && r.Name.Equals(chosen.Name, StringComparison.OrdinalIgnoreCase)))
+        var rows = mergedChoices.Contains(chosen) ? mergedChoices : options;
+        foreach (var row in rows.Where(r => r.Selectable && r.Name.Equals(chosen.Name, StringComparison.OrdinalIgnoreCase)))
             row.SetSource(repo, commit, local);
     }
 
@@ -83,7 +84,8 @@ public partial class WorkflowPanel
         int count = options.Where(c => c.Picked).Select(c => c.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         bool complete = report.Findings.Length == 0;
         Headline.Text = complete ? "工作流检查" : wanted.Length == report.Findings.Length ?
-            $"建议安装   {wanted.Length}" : $"需要核对   {report.Findings.Length}";
+            $"建议安装   {wanted.Select(c => c.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()} 个插件" :
+            $"需要核对   {report.Findings.Length} 项";
         ToggleButton.Visibility = wanted.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ToggleButton.Content = wanted.All(x => x.Picked) ? "取消全选" : "全选";
         Passed.Visibility = complete ? Visibility.Visible : Visibility.Collapsed;
@@ -116,7 +118,7 @@ public partial class WorkflowPanel
 
     private void OpenChoice(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: WorkflowChoice row } || !options.Contains(row) ||
+        if (sender is not FrameworkElement { DataContext: WorkflowChoice row } || !(options.Contains(row) || mergedChoices.Contains(row)) ||
             host is not { Running: false, Checking: false } || selected?.Current != host.Item?.Current) return;
         Owner.Trial.Detail(host, row);
     }

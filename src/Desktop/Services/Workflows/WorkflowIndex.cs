@@ -13,22 +13,33 @@ internal sealed record WorkflowIndex(string Workspace, string Combination, Index
 {
     internal bool Complete => Error == null && Files.Length > 0 && Files.All(f => f.Error == null);
 
-    internal WorkflowScope RemovalScope(WorkspaceItem item, Analysis inventory)
+    // Preserve every installation association after a move or rename, including pre-batch records.
+    internal static ILookup<string, string> ByDigest(WorkspaceItem item) =>
+        (item.Active.WorkflowOrigins ?? []).SelectMany(pair =>
+            (pair.Value.Files ?? []).Select(f => f.Digest).Append(pair.Value.Digest).Distinct()
+                .Where(d => !string.IsNullOrEmpty(d)).Select(d => (digest: d, plugin: pair.Key)))
+        .ToLookup(row => row.digest, row => row.plugin);
+
+    internal WorkflowScope RemovalScope(WorkspaceItem item, Analysis inventory, CancellationToken token = default)
     {
         if (Error != null || Files.Any(f => f.Graph == null) || item.Id != Workspace || item.Current != Combination)
             throw new InvalidDataException(Error ?? "有工作流未能解析，已保留全部依赖。");
         var providers = new WorkflowProviders(item, inventory.Plugins);
+        var origins = ByDigest(item);
         Dictionary<string, string[]> references = [];
         foreach (var file in Files)
         {
-            HashSet<string> names = [];
+            token.ThrowIfCancellationRequested();
+            HashSet<string> names = [.. origins[file.Digest!]];
+            if (file.Graph!.LegacyGroups > 0) names.Add("?");
             // Include bypassed nodes and every possible provider. Runtime evidence may be stale.
             foreach (var node in file.Graph!.Nodes)
             {
                 if (node.Type is "Note" or "MarkdownNote" or "Reroute" or "PrimitiveNode") continue;
                 var match = providers.Resolve(node);
                 names.UnionWith(match.Candidates);
-                if (match.Hint == null && match.Candidates.Length == 0) names.Add("?");
+                if ((match.Hint == null && match.Candidates.Length == 0) ||
+                    (match.Issue != null && !match.VersionOnly && match.Candidates.Length < 2)) names.Add("?");
                 foreach (var opt in node.Options)
                     if (opt.Value == null) names.Add("?");
                     else if (WorkflowCheck.Candidate(opt) is { } candidate)
@@ -99,13 +110,16 @@ internal sealed record WorkflowIndex(string Workspace, string Combination, Index
 internal sealed record WorkflowAdvice(string[] References, string[] Missing, string[] Uncertain,
     string[] Candidates, string[] Retained, string[] Evidence)
 {
-    internal string Summary => $"缺少候选 {Missing.Length}    待核对 {Uncertain.Length}    已关联插件 {References.Length}";
+    internal string Summary => $"缺少依赖 {Missing.Length} 项    待核对 {Uncertain.Length} 项    已关联插件 {References.Length} 个";
 
     internal static WorkflowAdvice Analyze(WorkspaceItem item, IndexedFlow[] files, Analysis inventory,
         bool complete, CancellationToken token, NodeRegistry? live = null)
     {
         var sources = new WorkflowProviders(item, inventory.Plugins);
+        var origins = WorkflowIndex.ByDigest(item);
         HashSet<string> references = [], missing = [], pending = [], retain = [];
+        var missingPlugins = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var conflicts = WorkflowCheck.ConflictingTypes(files.Where(f => f.Graph != null).SelectMany(f => f.Graph!.Nodes));
         List<string> lines = [];
         if (!complete) pending.Add("扫描不完整或目录为空");
         if (inventory.Notes.Length != 0) pending.Add("盘点提示 · " + inventory.Notes[0]);
@@ -116,7 +130,13 @@ internal sealed record WorkflowAdvice(string[] References, string[] Missing, str
         {
             token.ThrowIfCancellationRequested();
             if (file.Graph is not { } graph) { pending.Add($"{file.File} · {file.Error}"); continue; }
+            foreach (var name in origins[file.Digest!])
+            {
+                references.Add(name);
+                if (lines.Count < 250) lines.Add($"{file.File}  ·  按补装记录保留  →  {name}");
+            }
             var path = graph.Trace(null);
+            if (graph.LegacyGroups > 0) pending.Add($"{file.File} · 旧版分组的参数覆盖需人工核对");
             if (path.Count == 0) pending.Add($"{file.File} · 未识别输出");
             foreach (var group in graph.Nodes.GroupBy(n => (n.Type, n.Package, n.Repository, n.Version, n.Skipped)))
             {
@@ -127,12 +147,19 @@ internal sealed record WorkflowAdvice(string[] References, string[] Missing, str
                 foreach (var c in match.Candidates)
                     if (c != "ComfyUI") references.Add(c);
                 string who = string.Join("、", match.Candidates);
-                if (match.Issue != null) pending.Add($"{loc} · {match.Issue} {who}");
-                if (match.Canvas) pending.Add($"{loc} · 前端控件需浏览器核对");
+                if (match.VersionOnly)
+                    pending.Add($"{file.File} · {who} 保存版本与当前版本不同，详见节点来源");
+                else if (match.Issue != null) pending.Add($"{loc} · {match.Issue} {who}");
+                if (conflicts.Contains(n.Type)) pending.Add($"{loc} · 同名节点声明了不同来源");
+                if (match.Canvas) pending.Add($"{file.File} · {match.Hint} 前端控件需浏览器核对");
                 if (match.Candidates.Length == 0)
                 {
                     if (match.Hint == null || Guid.TryParse(n.Type, out _)) pending.Add($"{loc} · 来源不明");
-                    else if (!n.Skipped) missing.Add($"{match.Hint}  ←  {loc}");
+                    else if (!n.Skipped && match.Issue == null && !conflicts.Contains(n.Type))
+                    {
+                        if (!missingPlugins.TryGetValue(match.Hint, out var uses)) missingPlugins[match.Hint] = uses = [];
+                        uses.Add(file.File);
+                    }
                     who = match.Hint ?? "未知";
                 }
                 var module = live?.Find(n.Type)?.Module;
@@ -158,6 +185,8 @@ internal sealed record WorkflowAdvice(string[] References, string[] Missing, str
                         else if (!n.Skipped) pending.Add($"{file.File}  {n.Location} · {opt.Value} 候选 {candidate}，需服务确认");
                     }
         }
+        foreach (var (plugin, uses) in missingPlugins)
+            missing.Add($"{plugin}  ←  {string.Join("、", uses.Take(3))}" + (uses.Count > 3 ? $" 等 {uses.Count} 份" : ""));
         foreach (var package in inventory.Packages.Where(p => p.Owners.Any(references.Contains)))
         {
             var label = $"{package.Name} {package.Constraint}  ←  {string.Join("、", package.Owners.Where(references.Contains))}";

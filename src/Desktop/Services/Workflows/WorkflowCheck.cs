@@ -45,15 +45,27 @@ internal sealed record WorkflowReport(int Total, int Subgraphs, int Skipped, int
 internal static class WorkflowCheck
 {
     private const string Core = "comfy-core";
-    private const string Frontend = "rgthree-comfy";
     private sealed record Use(WorkflowNode Node, string? Provider, string? Component, bool OnPath, bool Canvas);
 
+    internal static HashSet<string> ConflictingTypes(IEnumerable<WorkflowNode> nodes)
+    {
+        static bool Multiple(IEnumerable<string?> hints) =>
+            hints.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any();
+        return nodes.Where(n => !n.Skipped).GroupBy(n => n.Type)
+            .Where(group => Multiple(group.Select(Provider)) ||
+                Multiple(group.Select(n => n.Repository ?? WorkflowProviders.DefaultRepo(Provider(n)))))
+            .Select(group => group.Key).ToHashSet();
+    }
+
     internal static WorkflowReport Analyze(WorkflowGraph graph, WorkspaceItem workspace, NodeRegistry? live,
-        Plugin[]? inventory = null)
+        Plugin[]? inventory = null, IReadOnlySet<string>? conflicts = null)
     {
         var sources = new WorkflowProviders(workspace, inventory);
         var path = graph.Trace(live);
         var findings = new List<WorkflowFinding>();
+        if (graph.LegacyGroups > 0)
+            findings.Add(new(WorkflowArea.Unknown, "旧版分组", "已展开内部节点，组外连线和参数覆盖需在画布核对。",
+                $"旧版分组 {graph.LegacyGroups} 个"));
         var inactive = new List<WorkflowFinding>();
         var details = new List<string>();
         var pending = new List<Use>();
@@ -61,6 +73,7 @@ internal static class WorkflowCheck
         var provided = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var offline = new HashSet<string>();
         var choices = new List<(WorkflowNode Node, WorkflowOption Option, bool Unsupported)>();
+        var conflicting = conflicts ?? ConflictingTypes(graph.Nodes);
         int checkedOptions = 0, canvasControls = 0;
         foreach (var node in graph.Nodes)
         {
@@ -77,6 +90,12 @@ internal static class WorkflowCheck
                 continue;
             }
             var schema = live?.Find(node.Type);
+            if (conflicting.Contains(node.Type))
+            {
+                findings.Add(new(WorkflowArea.Unknown, node.Type, "同名节点声明了不同来源，请先核对。",
+                    $"{node.Location}  {provider ?? "未知"}"));
+                continue;
+            }
             // A graph can contain nodes saved by many core releases. Still check every node and selector.
             if (match.VersionOnly && component == "ComfyUI" && provider == Core)
                 details.Add($"{node.Location}  {node.Type}  ·  {match.Issue}");
@@ -138,7 +157,9 @@ internal static class WorkflowCheck
             }
         }
 
-        foreach (var group in pending.GroupBy(x => (x.Node.Skipped, Provider: x.Provider?.ToUpperInvariant(),
+        // A provider can publish both front-end controls and backend nodes. Preserve both
+        // kinds of evidence until WorkflowChoice.Merge combines them in one install row.
+        foreach (var group in pending.GroupBy(x => (x.Node.Skipped, x.Canvas, Provider: x.Provider?.ToUpperInvariant(),
                      Type: x.Provider == null ? x.Node.Type : "", x.Component)))
         {
             var first = group.First();
@@ -174,6 +195,12 @@ internal static class WorkflowCheck
             var (node, option, unsupported) = group.First();
             string? candidate = Candidate(option);
             string? component = sources.Unique(candidate);
+            if (sources.Ambiguous(candidate))
+            {
+                findings.Add(new(WorkflowArea.Unknown, option.Value ?? option.Field, $"多个插件关联 {candidate}，请核对来源。",
+                    $"{node.Location}  {node.Type}.{option.Field}"));
+                continue;
+            }
             string reason = option.Value == null ? "动态输入或控件位置不明确，请在画布中核对。" :
                 unsupported ? "当前服务没有这个选项。" :
                 live == null ? "启动这个工作区后可核对该选项。" : "服务未给出可核对的选项列表。";
@@ -203,18 +230,52 @@ internal static class WorkflowCheck
     internal static string? Candidate(WorkflowOption option) =>
         option is { Field: "scheduler", Value: "beta57" } ? "RES4LYF" : null;
 
-    internal static string? Provider(WorkflowNode node, bool canvas)
+    internal static string? Provider(WorkflowNode node)
     {
-        if (canvas) return Frontend;
-        if (node.Package != null) return node.Package.Equals(Core, StringComparison.OrdinalIgnoreCase) ? Core : node.Package;
-        if (node.Repository != null) return node.Repository.Split('/')[1];
-        return node.Type switch
+        if (node.Package != null)
+            return node.Package.Equals(Core, StringComparison.OrdinalIgnoreCase) ? Core : WorkflowProviders.Canonical(node.Package);
+        if (node.Repository != null) return WorkflowProviders.Canonical(node.Repository.Split('/')[1]);
+        return InferredProvider(node.Type);
+    }
+
+    internal static string? InferredProvider(string type)
+    {
+        if (WorkflowProviders.CanvasProvider(type) is { } frontend) return frontend;
+        // These are static search hints for exporters omitting cnr_id and aux_id.
+        // Never infer a download URL from a node type or a document.
+        if (type.EndsWith(" (rgthree)", StringComparison.Ordinal)) return "rgthree-comfy";
+        if (type.EndsWith("|pysssss", StringComparison.Ordinal)) return "ComfyUI-Custom-Scripts";
+        if (type.StartsWith("VHS_", StringComparison.Ordinal)) return "ComfyUI-VideoHelperSuite";
+        return type switch
         {
+            "FluxResolutionNode" => "controlaltai-nodes",
+            "Image Saver" or "Input Parameters (Image Saver)" => "comfyui-image-saver",
+            "VAEDeGrid" => "ComfyUI-DeGrid",
+            "TIPO" => "z-tipo-extension",
+            "ImageResizeKJv2" or "VAELoaderKJ" or "PathchSageAttentionKJ" or "LTXVChunkFeedForward" => "ComfyUI-KJNodes",
+            "easy int" or "easy float" or "easy isMaskEmpty" => "ComfyUI-Easy-Use",
+            "ImpactSEGSPicker" or "SEGSPreview" or "DetailerForEachPipe" or "MaskToSEGS" or
+            "SegmDetectorSEGS" or "BboxDetectorSEGS" or "ToBasicPipe" or "FaceDetailer" => "ComfyUI-Impact-Pack",
+            "UltralyticsDetectorProvider" => "ComfyUI-Impact-Subpack",
             "UnetLoaderGGUF" or "UnetLoaderGGUFAdvanced" or "CLIPLoaderGGUF" or "DualCLIPLoaderGGUF" => "ComfyUI-GGUF",
             "PixaromaSeed" or "PixaromaSaveVideo" or "PixaromaGroupSwitch" or "PixaromaMonitor" or "PixaromaRunTimer" => "ComfyUI-Pixaroma",
             "ComfyUI-PerfectVideoResolution" => "ComfyUI-PerfectVideoResolution",
             "QwenVL_Unified" => "ComfyUI-QwenVL-Mod",
-            "SaveImage" or "PreviewImage" or "EmptyLatentImage" or "KSampler" or "KSamplerAdvanced" or
+            // Built-in nodes from the bundled ComfyUI, including nodes.py and comfy_extras.
+            // An installed custom node with the same key remains a competing candidate.
+            "CLIPLoader" or "DualCLIPLoader" or "UNETLoader" or "VAELoader" or "LoraLoader" or
+            "ConditioningZeroOut" or "LoadImage" or "ImageScale" or "ImageScaleBy" or "VAEEncode" or
+            "LatentComposite" or "LatentUpscaleBy" or "SetLatentNoiseMask" or "EmptySD3LatentImage" or
+            "LoadAudio" or "TrimAudioDuration" or "JoinImageWithAlpha" or "GetImageSize" or
+            "BasicGuider" or "CFGGuider" or "RandomNoise" or "SamplerCustom" or "SamplerCustomAdvanced" or
+            "CLIPTextEncodeFlux" or "FluxGuidance" or
+            "AdjustBrightness" or "AdjustContrast" or "ComfyNotNode" or "ComfySwitchNode" or
+            "LTXVAddGuide" or "LTXVConditioning" or "LTXVCropGuides" or "LTXVImgToVideoInplace" or
+            "LTXVPreprocess" or "LTXVSeparateAVLatent" or "LTXVAudioVAEEncode" or "LTXVEmptyLatentAudio" or
+            "FeatherMask" or "GrowMask" or "ImageToMask" or "InvertMask" or "MaskComposite" or
+            "SolidMask" or "ThresholdMask" or "ComfyMathExpression" or "PrimitiveBoolean" or
+            "PrimitiveFloat" or "PrimitiveInt" or "PrimitiveStringMultiline" or "SAM3_Detect" or
+            "TorchCompileModel" or "SaveImage" or "PreviewImage" or "EmptyLatentImage" or "KSampler" or "KSamplerAdvanced" or
             "KSamplerSelect" or "BasicScheduler" or "CLIPTextEncode" or "VAEDecode" or "CheckpointLoaderSimple" or
             "SaveAudioMP3" or "SaveAudioOpus" or "PreviewAudio" or "SaveWEBM" or "EmptyImage" or "ImageInvert" or
             "SaveAudio" or "SaveVideo" or "SaveAnimatedPNG" or "SaveAnimatedWEBP" or

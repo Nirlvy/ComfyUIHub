@@ -560,7 +560,11 @@ public partial class MainWindow : FluentWindow
                     $"项目声明版本　{(p.Version == "" ? "未知" : p.Version)}　　{p.Summary}",
                     $"当前平台直接要求　{(p.Requires.Length == 0 ? "未读到" : string.Join("、", p.Requires))}" });
                 if (WorkspaceView.Item?.Active.WorkflowOrigins?.GetValueOrDefault(p.Name) is { } origin)
-                    Details.Text = $"由 {origin.File} 补齐，移出时重新检查引用。\n" + Details.Text;
+                {
+                    string files = origin.Files is { Length: > 0 } list ?
+                        string.Join("、", list.Select(f => f.File)) : origin.File;
+                    Details.Text = $"由 {files} 补齐，移出时重新检查引用。\n" + Details.Text;
+                }
                 break;
             case Package p:
                 DetailTitle.Text = p.Name + "    ·    " + string.Join(" / ", p.Flags);

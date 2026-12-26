@@ -46,6 +46,7 @@
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="#152C45" VerticalAlignment="Center"/>
                                     </DockPanel>
                                     <TextBlock Text="{Binding Subtitle}" FontSize="12.5" Foreground="#4C647F" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Usage}" Visibility="{Binding HasUsage,Converter={StaticResource Show}}" FontSize="12" Foreground="#315D88" TextTrimming="CharacterEllipsis" ToolTip="{Binding Usage}"/>
                                 </StackPanel>
                             </DockPanel>
                         </Button>
@@ -72,7 +73,11 @@
                 </ui:Button>
             </StackPanel>
             <ContentControl Content="文件" ContentTemplate="{StaticResource FileArt}" Width="43" Height="49" VerticalAlignment="Center" Margin="0,0,9,0"/>
-            <StackPanel VerticalAlignment="Center">
+            <StackPanel x:Name="BatchHeader" VerticalAlignment="Center" Visibility="Collapsed">
+                <TextBlock Text="工作区分析" FontSize="17" FontWeight="SemiBold"/>
+                <TextBlock Text="勾选工作流，合并检查依赖" FontSize="12.5" Foreground="#4B6381" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+            <StackPanel x:Name="SingleHeader" VerticalAlignment="Center">
                 <ComboBox x:Name="Grid" SelectionChanged="Changed" DisplayMemberPath="Name" FontSize="17" HorizontalAlignment="Left"
                           Style="{StaticResource TitlePicker}" ToolTip="{Binding SelectedItem.Name, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="当前工作流"/>
                 <DockPanel Margin="6,2,0,0">
@@ -104,6 +109,7 @@
                                                FontSize="13" Padding="6,4" DockPanel.Dock="Right"/>
                                     <TextBlock x:Name="Headline" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
                                 </DockPanel>
+                                <TextBlock x:Name="SingleRuntime" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="17,0,12,10"/>
                                 <ItemsControl x:Name="Findings" ItemTemplate="{StaticResource Finding}"/>
                                 <Border x:Name="Passed" Margin="16,4,16,17" Padding="14,14" CornerRadius="7" Background="#E5F6F0" Visibility="Collapsed">
                                     <TextBlock x:Name="PassedText" Foreground="#07664D" TextWrapping="Wrap"/>
@@ -168,16 +174,35 @@
                 <StackPanel x:Name="IndexBody" Visibility="Collapsed">
                     <Border Style="{StaticResource Surface}" Margin="0,10,0,0" Padding="18,14">
                         <StackPanel>
-                            <TextBlock Text="选择工作流，比较工作区" FontWeight="SemiBold" FontSize="15"/>
-                            <TextBlock Text="勾选范围用于静态比较和创建副本，原工作区的维护建议始终统计全部文件。" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,6"/>
+                            <DockPanel>
+                                <ui:Button x:Name="SelectFiles" DockPanel.Dock="Right" Content="全选" Click="SelectAllFiles"/>
+                                <TextBlock Text="选择工作流" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock Text="合并所选文件的依赖，共用插件只装一次。维护建议始终检查整个工作区。" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,6"/>
                             <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="134"><StackPanel x:Name="FileSelection"/></ScrollViewer>
-                            <TextBlock x:Name="Ranking" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="#174C78"/>
+                            <Border Background="#EFF5FD" CornerRadius="7" Margin="0,10,0,0" Padding="12,9">
+                                <DockPanel>
+                                    <ui:Button x:Name="BatchButton" DockPanel.Dock="Right" Content="预览合并安装" Click="BatchPreview" Appearance="Primary" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="BatchSummary" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="#164F82" FontWeight="SemiBold"/>
+                                </DockPanel>
+                            </Border>
+                            <TextBlock x:Name="BatchRuntime" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,8,0,0"/>
+                            <ItemsControl x:Name="BatchChoices" ItemTemplate="{StaticResource Finding}"/>
+                            <Expander x:Name="BatchUnresolved" Header="未纳入自动选择" HorizontalContentAlignment="Stretch">
+                                <TextBlock x:Name="BatchNotes" TextWrapping="Wrap" Margin="8"/>
+                            </Expander>
+                            <Expander Header="比较工作区" HorizontalContentAlignment="Stretch" Margin="0,6,0,0">
+                                <TextBlock x:Name="Ranking" TextWrapping="Wrap" Margin="8" Foreground="#174C78"/>
+                            </Expander>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Surface}" Margin="0,10,0,0" Padding="18,14">
                         <StackPanel>
-                            <TextBlock Text="工作区维护建议" FontWeight="SemiBold" FontSize="15"/>
-                            <TextBlock x:Name="AdviceText" TextWrapping="Wrap" Margin="0,8,0,6"/>
+                            <TextBlock Text="整个工作区 · 依赖与精简建议" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="UsageSummary" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                            <Expander Header="缺少的依赖和待核对项" HorizontalContentAlignment="Stretch">
+                                <TextBlock x:Name="AdviceText" TextWrapping="Wrap" Margin="8"/>
+                            </Expander>
                             <Expander Header="节点来源和 Python 依赖" HorizontalContentAlignment="Stretch">
                                 <TextBlock x:Name="References" Margin="12" TextWrapping="Wrap"/>
                             </Expander>
@@ -189,7 +214,7 @@
                             <TextBlock x:Name="CopySummary" TextWrapping="Wrap" Margin="0,6,0,6"/>
                             <StackPanel x:Name="OmitPlugins"/>
                             <TextBlock x:Name="CopyStatus" TextWrapping="Wrap" Margin="0,6,0,8" Foreground="#8D4A00"/>
-                            <ui:Button x:Name="SlimButton" Content="另建工作区…" Appearance="Primary" Click="MakeSlim"/>
+                            <ui:Button x:Name="SlimButton" Content="另建工作区…" Click="MakeSlim"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>

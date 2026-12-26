@@ -119,9 +119,56 @@ def archive_path(store, name, pin):
         return store / "sources" / (pin["digest"] + ".zip")
 
 
+def _recorded_bytes(entries):
+    """Count each catalog identity once. Missing or contradictory measurements aren't zero."""
+    sizes = {}
+    for key, size in entries:
+        if not key or type(size) is not int or size < 0 or sizes.setdefault(key, size) != size:
+            return -1
+    return sum(sizes.values())
+
+
+def _shared_bytes(groups):
+    # Only the combined base size is recorded. Two different triples sharing just
+    # Python (or Torch/common) cannot be added without counting that layer twice.
+    base, addons, seen = {}, {}, set()
+    for group in groups:
+        triple = tuple(group.get(kind + "Id") for kind in ("python", "torch", "common"))
+        extra = group.get("addonsId")
+        size = group.get("sharedBytes")
+        addon = group.get("addonsBytes", None if extra else 0)
+        if (not all(triple) or type(size) is not int or type(addon) is not int or
+                not 0 <= addon <= size or (not extra and addon)):
+            return -1
+        if triple not in base:
+            layers = set(enumerate(triple))
+            if seen & layers:
+                return -1
+            seen.update(layers)
+        if base.setdefault(triple, size - addon) != size - addon:
+            return -1
+        if extra and addons.setdefault(extra, addon) != addon:
+            return -1
+    return sum(base.values()) + sum(addons.values())
+
+
+def _space(data, archives):
+    works = data["workspaces"]
+    selected = {work["current"] for work in works}
+    versions = [v for work in works for v in work["versions"]]
+    return dict(
+        current=_recorded_bytes((v["id"], v.get("privateBytes")) for v in versions if v["id"] in selected),
+        history=_recorded_bytes((v["id"], v.get("privateBytes")) for v in versions if v["id"] not in selected),
+        shared=_shared_bytes(data["groups"]),
+        snapshots=_recorded_bytes((s.get("content"), s.get("size")) for work in works for s in work.get("snapshots", [])),
+        archives=sum(size for size, _ in archives.values()),
+        reclaimable=sum(size for size, unused in archives.values() if unused))
+
+
 def inventory(store, data):
     rows = {}
     aliases = {}
+    paths = {}
     groups = catalog.index(data["groups"], "运行环境")
     wheels = data.get("wheels", {})
 
@@ -130,7 +177,10 @@ def inventory(store, data):
         if identity not in rows:
             size = 0
             if path and path.is_file() and path.resolve() == path and not path.is_symlink():
-                size = path.stat().st_size
+                info = path.stat()
+                size = info.st_size
+                if path.is_relative_to(store):
+                    paths[identity] = path, info.st_nlink
             rows[identity] = dict(kind=kind, key=key, name=name, version=version, origin=origin, size=size,
                                   current=set(), history=set(), snapshots=set(), protected=set(), bundled=False)
         return identity
@@ -189,7 +239,8 @@ def inventory(store, data):
                     row["protected"].add(title)
     result = []
     shared_archives = {key for names in aliases.values() if len(names) > 1 for key in names}
-    for row in rows.values():
+    archives = {}
+    for identity, row in rows.items():
         if row["kind"] in ("package", "plugin") and row["key"] and not row["size"] and not (
                 row["bundled"] or row["current"] or row["history"] or row["snapshots"]):
             continue
@@ -198,6 +249,13 @@ def inventory(store, data):
         row["removable"] = bool(row["size"] and not row["bundled"] and row["kind"] in ("package", "plugin")
                                 and not any(row[k] for k in ("current", "history", "snapshots", "protected")))
         row["sharedArchive"] = row["key"] in shared_archives
+        if identity in paths:
+            # Different plugin names or a core and a plugin can name the same zip.
+            # Reclaimable only after removing every alias, and never for hard links.
+            path, links = paths[identity]
+            core_pin = row["kind"] == "plugin" and path.stem in data.get("cores", {})
+            unused = links == 1 and row["removable"] and not core_pin and archives.get(path, (0, True))[1]
+            archives[path] = row["size"], unused
         result.append(row)
     pending = 0
     if (store / "pending").is_dir() and (store / "maintenance.lock").is_file():
@@ -208,7 +266,7 @@ def inventory(store, data):
             if str(exc) != "busy":
                 raise
     return dict(items=sorted(result, key=lambda r: (r["kind"], r["name"].casefold(), r["version"], r["key"])),
-                pending=pending)
+                pending=pending, space=_space(data, archives))
 
 
 @contextmanager
