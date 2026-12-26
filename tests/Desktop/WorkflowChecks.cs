@@ -82,6 +82,23 @@ public partial class MainWindow
             """);
         Require(positions.CheckedOptions == 8 && positions.Findings.Length == 0,
             $"KSampler seed control offset. Checked {positions.CheckedOptions}, {positions.Summary}");
+        var original = item with { Versions = [revision with { Sources = new() { ["ComfyUI"] = source with { Label = "v1.0" } } }] };
+        var advisory = WorkflowCheck.Analyze(WorkflowGraph.Parse("""
+            {"nodes":[{"id":1,"type":"BasicScheduler","properties":{"cnr_id":"comfy-core","ver":"0.3"},"widgets_values":["beta57"]},
+            {"id":2,"type":"PixaromaSeed","properties":{"aux_id":"pixaroma/ComfyUI-Pixaroma"}},
+            {"id":3,"type":"PixaromaMonitor","properties":{"aux_id":"other/ComfyUI-Pixaroma"}}]}
+            """u8.ToArray()), original, null);
+        Require(advisory.Details.Any(d => d.Contains("0.3")) && advisory.Findings.Any(f => f.Search == "RES4LYF") &&
+            advisory.Findings.Single(f => f.Search == "ComfyUI-Pixaroma").Types is ["PixaromaSeed"] &&
+            advisory.Findings.Any(f => f.Search == null && f.Evidence.Contains("#3")),
+            "Version notices must not hide selectors or trust an unreviewed repository");
+        var labels = Check("""
+            {"nodes":[{"id":1,"type":"Label (rgthree)"},{"id":2,"type":"Label (rgthree)"},
+            {"id":3,"type":"ResolutionSelector"},{"id":4,"type":"SeedNode"},
+            {"id":5,"type":"ModelAttentionBackend","widgets_values":["comfy kitchen attention"]},{"id":6,"type":"ModelSamplingAuraFlow"}]}
+            """, false);
+        Require(labels.Findings is [{ Area: WorkflowArea.Canvas, Search: "rgthree-comfy" }] &&
+            WorkflowProviders.CanvasExtension("Label (rgthree)"), "Canvas labels should suggest one extension, not Python nodes");
         var unknown = Check("""
             {"nodes":[{"id":1,"type":"6d77be40-0311-43d9-ba52-27841cb4fddf","properties":{"cnr_id":"comfy-core"}},
               {"id":2,"type":"Unknown","properties":{"cnr_id":"../untrusted","aux_id":"https://invalid/a"}},

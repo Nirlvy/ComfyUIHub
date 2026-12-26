@@ -138,22 +138,30 @@ public partial class MainWindow
             await capture(button == page.NewGroup ? "copy-template-choice" : "copy-source");
             Require(button.IsEnabled && button.IsVisible,
                     $"Cannot {title}, visible {button.IsVisible}, enabled {button.IsEnabled}, page {PageTitle.Text}, tab {page.InstallTab.IsChecked}, running {page.Running}, busy {page.Checking}, {page.State.Text}");
-            // Exercise the actual name prompt and its default button on the nested WPF dispatcher.
-            var fill = Dispatcher.InvokeAsync(() =>
+            if (button == page.NewGroup)
             {
-                var dialog = OwnedWindows.OfType<Window>().Single(w => w.Title == title);
-                try
+                page.InstallName.Text = name;
+                Click(button);
+            }
+            else
+            {
+                // Exercise the actual name prompt and its default button on the nested WPF dispatcher.
+                var fill = Dispatcher.InvokeAsync(() =>
                 {
-                    dialog.Opacity = 0;
-                    var root = (StackPanel)dialog.Content;
-                    root.Children.OfType<TextBox>().Single().Text = name;
-                    var confirm = root.Children.OfType<StackPanel>().Single().Children.OfType<Button>().Single(b => b.IsDefault);
-                    Click(confirm);
-                }
-                finally { if (dialog.IsVisible) dialog.Close(); }
-            }, DispatcherPriority.ContextIdle);
-            Click(button);
-            await fill;
+                    var dialog = OwnedWindows.OfType<Window>().Single(w => w.Title == title);
+                    try
+                    {
+                        dialog.Opacity = 0;
+                        var root = (StackPanel)dialog.Content;
+                        root.Children.OfType<TextBox>().Single().Text = name;
+                        var confirm = root.Children.OfType<StackPanel>().Single().Children.OfType<Button>().Single(b => b.IsDefault);
+                        Click(confirm);
+                    }
+                    finally { if (dialog.IsVisible) dialog.Close(); }
+                }, DispatcherPriority.ContextIdle);
+                Click(button);
+                await fill;
+            }
             var deadline = DateTime.UtcNow.AddMinutes(3);
             while (page.Running && DateTime.UtcNow < deadline) await Task.Delay(150);
             Require(!page.Running && page.Item?.Name == name && page.ToWork.IsVisible,
@@ -211,7 +219,7 @@ public partial class MainWindow
             await Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             SaveFrame((FrameworkElement)Content, file);
         }
-        if (mode is "home-resume" or "home-review")
+        if (mode is "home-resume" or "home-review" or "install-test" or "install-review")
         {
             await ResumeTrial(mode, Capture);
             Close();
@@ -238,6 +246,12 @@ public partial class MainWindow
         if (mode is "local-experience" or "local-browser")
         {
             await LocalExperienceSmoke(Capture, mode == "local-browser");
+            Close();
+            return;
+        }
+        if (mode == "dependency-check")
+        {
+            await CheckTrialFixtures();
             Close();
             return;
         }

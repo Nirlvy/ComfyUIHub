@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Hub;
 
 internal sealed record QueueEntry(string Id, string Title, string Detail, string Created, string Updated,
-    string Status, string Message, WorkspaceRequest Request)
+    string Status, string Message, WorkspaceRequest Request, string[]? Steps = null)
 {
     public bool CanRun => Status is "等待中" or "待恢复" or "已取消" or "失败";
     public string Color => Status switch
@@ -88,9 +88,9 @@ internal sealed class QueueStore(string parent)
         return entry;
     }
 
-    public void Set(QueueEntry row, string status, string message = "")
+    public void Set(QueueEntry row, string status, string message = "", string[]? steps = null)
     {
         Save(Entries.Select(x => x.Id != row.Id ? x : x with
-            { Status = status, Updated = Now(), Message = message.Length > 900 ? message[..900] : message }));
+            { Status = status, Steps = steps ?? x.Steps, Updated = Now(), Message = message.Length > 900 ? message[..900] : message }));
     }
 }

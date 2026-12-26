@@ -1,10 +1,11 @@
 # Single manual action on an isolated debug window or its temporary browser.
 param(
-  [ValidateSet("home-review","home-resume")][string] $Mode = "home-review",
+  [ValidateSet("home-review","home-resume","install-test","install-review")][string] $Mode = "home-review",
   [ValidateSet("window","browser")][string] $Surface = "window",
   [Parameter(Mandatory)][string] $Step
 )
 $ErrorActionPreference = "Stop"
+if ($Mode -like 'install-*' -and $Surface -ne "window") { throw "Use the WPF window for installation" }
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $root = (Resolve-Path -LiteralPath "build/checks/$Mode").Path
 $out = Join-Path $root "$Surface.out"

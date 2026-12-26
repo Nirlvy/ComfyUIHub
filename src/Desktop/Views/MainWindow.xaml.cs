@@ -375,6 +375,7 @@ public partial class MainWindow : FluentWindow
             }
         }
         changingPage = false;
+        if (current == SettingsNav && page != SettingsNav) WorkspaceView.Settings.EndInstallNetwork();
         if (current == WorkflowNav && page != WorkflowNav) Flows.Leave();
         if (current == SnapshotNav && page != SnapshotNav) Backups.Leave();
         if (page != HomeNav && Home.ProjectPane.IsVisible) Home.CancelProject();

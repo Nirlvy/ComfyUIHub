@@ -22,7 +22,8 @@
     </UserControl.Resources>
     <DockPanel>
         <DockPanel x:Name="SaveBar" DockPanel.Dock="Bottom" Margin="0,10,6,0">
-            <ui:Button Content="保存设置" DockPanel.Dock="Right" Click="Save" Appearance="Primary" Padding="22,7"/>
+            <ui:Button x:Name="SavePreferences" Content="保存设置" DockPanel.Dock="Right" Click="Save" Appearance="Primary" Padding="22,7"/>
+            <ui:Button x:Name="BackToInstall" Visibility="Collapsed" Content="不保存返回" Click="DiscardNetwork" DockPanel.Dock="Right" Margin="0,0,8,0"/>
             <TextBlock Text="启动设置与模型目录在下次启动时生效。" x:Name="Feedback" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
         </DockPanel>
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,14">

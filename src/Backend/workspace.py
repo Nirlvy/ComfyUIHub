@@ -312,11 +312,17 @@ def make_group(store, folder, req, source, plan, lock):
                 template=fingerprint(tree(folder / "ComfyUI"))[0])
 
 
-def paths(store, group):
+def paths(store, group, *, progress=False):
     kinds = ["python", "torch", "common"]
     if group.get("addonsId"):
         kinds.append("addons")
-    return tuple(verify_layer(store, kind, group[kind + "Id"]) for kind in kinds)
+    verified = []
+    for kind in kinds:
+        if progress:
+            label = {"python": "Python", "torch": "PyTorch", "common": "本体依赖", "addons": "附加依赖"}[kind]
+            bootstrap.session.status("核验共享文件", label)
+        verified.append(verify_layer(store, kind, group[kind + "Id"]))
+    return tuple(verified)
 
 
 def make_env(folder, shared, version):
@@ -666,8 +672,7 @@ def install_group(store, folder, req, plan, groups):
 
 def build(store, folder, group, plan, previous, wheel, adding=False):
     expected = wheel_target(Path(wheel), previous["packages"]) if wheel else None
-    bootstrap.session.status("核验共享文件", group["name"])
-    shared = paths(store, group)
+    shared = paths(store, group, progress=True)
     bootstrap.session.status("创建工作区")
     site = make_env(folder, shared, group["python"])
     combined = merge_plan(group["plan"], plan)
@@ -690,6 +695,7 @@ def build(store, folder, group, plan, previous, wheel, adding=False):
             require(additions, "所选插件已在当前工作区内")
             add_plugins(store, shared, target, site, additions, group["packages"].keys() | keep, group["python"])
     else:
+        bootstrap.session.status("准备本体", "ComfyUI")
         template = checked(store / "groups" / group["id"] / "ComfyUI")
         require(fingerprint(tree(template))[0] == group["template"], "运行环境模板已被修改")
         copy_files(tree(template), target)
@@ -697,6 +703,7 @@ def build(store, folder, group, plan, previous, wheel, adding=False):
         require(not plan["extra"], "无法自动准备未锁定的额外工具包")
         add_plugins(store, shared, target, site, addons, group["packages"], group["python"])
     (target / "custom_nodes").mkdir(exist_ok=True)
+    bootstrap.session.status("核验工作区依赖")
     packages = validate(folder, group, shared, combined)
     if expected:
         require(packages == {**previous["packages"], expected[0]: expected[1]}, "wheel 名称、版本或依赖变化超出预期")
@@ -955,6 +962,8 @@ def mutate(store, data, req, pending):
             group_folder = pending.allocate("groups")
             group = install_group(store, group_folder, req, base, groups)
             groups.append(group)
+        else:
+            bootstrap.session.status("复用已安装的运行环境", group["torch"])
         req["group"] = group["id"]
         if req.get("share"):
             req["plan"] = {}

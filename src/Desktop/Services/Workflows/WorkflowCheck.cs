@@ -77,7 +77,10 @@ internal static class WorkflowCheck
                 continue;
             }
             var schema = live?.Find(node.Type);
-            if (match.Issue != null)
+            // A graph can contain nodes saved by many core releases. Still check every node and selector.
+            if (match.VersionOnly && component == "ComfyUI" && provider == Core)
+                details.Add($"{node.Location}  {node.Type}  ·  {match.Issue}");
+            else if (match.Issue != null)
             {
                 string actual = schema == null ? "" : $"  ·  本次注册 {schema.Module ?? "模块未知"}";
                 findings.Add(new(WorkflowArea.Unknown, node.Type, match.Issue,
@@ -102,7 +105,7 @@ internal static class WorkflowCheck
                     string actual = module["custom_nodes.".Length..].Split('.')[0];
                     if (!provided.TryGetValue(actual, out var types)) provided[actual] = types = [];
                     types.Add(node.Type);
-                    if (match.Issue == null && provider != null && !actual.Equals(component ?? provider, StringComparison.OrdinalIgnoreCase) &&
+                    if ((match.Issue == null || match.VersionOnly) && provider != null && !actual.Equals(component ?? provider, StringComparison.OrdinalIgnoreCase) &&
                         !actual.Equals(node.Repository?.Split('/').Last(), StringComparison.OrdinalIgnoreCase))
                         findings.Add(new(WorkflowArea.Unknown, node.Type, $"工作流标注 {provider}，实际由 {actual} 提供。",
                             node.Location + "  请核对同名节点。", Component: sources.Unique(actual)));
@@ -152,7 +155,7 @@ internal static class WorkflowCheck
                 continue;
             }
             bool core = provider == Core;
-            string reason = first.Canvas ? "按节点名推断来源。分组开关需要前端扩展。" :
+            string reason = first.Canvas ? "按节点名推断来源。画布控件需要前端扩展。" :
                 core ? "服务未注册这些本体节点，请核对 ComfyUI 版本。" :
                 component != null ? $"已安装 {component}，但服务未列出节点。请检查版本和启动日志。" :
                 provider == null ? live == null ? "文件未注明来源，启动后可核对。" : "服务未列出该类型，来源待确认。" :
@@ -214,7 +217,8 @@ internal static class WorkflowCheck
             "SaveImage" or "PreviewImage" or "EmptyLatentImage" or "KSampler" or "KSamplerAdvanced" or
             "KSamplerSelect" or "BasicScheduler" or "CLIPTextEncode" or "VAEDecode" or "CheckpointLoaderSimple" or
             "SaveAudioMP3" or "SaveAudioOpus" or "PreviewAudio" or "SaveWEBM" or "EmptyImage" or "ImageInvert" or
-            "SaveAudio" or "SaveVideo" or "SaveAnimatedPNG" or "SaveAnimatedWEBP" => Core,
+            "SaveAudio" or "SaveVideo" or "SaveAnimatedPNG" or "SaveAnimatedWEBP" or
+            "ResolutionSelector" or "SeedNode" or "ModelAttentionBackend" or "ModelSamplingAuraFlow" => Core,
             _ => null
         };
     }

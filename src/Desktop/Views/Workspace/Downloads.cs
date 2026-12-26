@@ -6,6 +6,8 @@ namespace Hub;
 
 public partial class WorkspacePage
 {
+    private readonly TaskHistory history = new();
+    private string? completedWorkspace;
     private string? control;
     private WorkspaceRequest? retryRequest;
     private string successMessage = "";
@@ -49,11 +51,9 @@ public partial class WorkspacePage
     {
         if (cancelling || paused || control == null) return;
         JobUpdated?.Invoke(t);
-        bool downloading = t.Stage is "连接中" or "下载中" or "重试" or "复用缓存" or "校验通过" or "来源不可用" or "镜像低速，切换官方";
-        progressLabel = downloading || t.Stage is "安装依赖" or "保存快照" or "创建工作区" or "复制工作区" or "复用已安装的运行环境"
-            or "核对 Python 和包版本" or "核对插件来源" or "核对节点和选项" or "核对快照" or "核验共享环境" or "核验共享文件"
-            or "检查依赖" or "解析依赖" or "启动副本" or "添加插件" or "验证副本" or "验证私有依赖" or "验证运行时"
-            or "准备 Python" or "准备工作区依赖" or "准备共享文件" ? t.Stage : "处理中";
+        bool downloading = TaskHistory.IsDownload(t.Stage);
+        progressLabel = TaskHistory.Stage(t.Stage);
+        if (history.Record(t)) ShowSteps();
         if (downloading && t.Speed > 0) progressLabel += $"  {Package.FormatSize(t.Speed)}/s";
         UpdateTaskHeader();
         Pause.IsEnabled = downloading;
@@ -83,7 +83,8 @@ public partial class WorkspacePage
             $"重试将使用当前网络设置，复用已下载的文件。   ·   {retryRequest?.Name ?? Item?.Name}";
         Pause.Visibility = Cancel.Visibility = JobProgress.Visibility = Visibility.Collapsed;
         Retry.Visibility = complete ? Visibility.Collapsed : Visibility.Visible;
-        ToWork.Visibility = complete ? Visibility.Visible : Visibility.Collapsed;
+        completedWorkspace = complete ? Item?.Id : null;
+        ToWork.Visibility = completedWorkspace != null ? Visibility.Visible : Visibility.Collapsed;
         Dismiss.Visibility = Visibility.Visible;
         if (complete) retryRequest = null;
     }
@@ -117,6 +118,8 @@ public partial class WorkspacePage
     {
         if (!Signal(paused ? "resume" : "pause")) return;
         paused = !paused;
+        history.Add(paused ? "请求暂停" : "继续下载");
+        ShowSteps();
         progressLabel = "正在继续";
         UpdateTaskHeader();
         Pause.Content = paused ? "继续" : "暂停";

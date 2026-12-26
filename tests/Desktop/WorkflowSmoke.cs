@@ -163,6 +163,46 @@ public partial class MainWindow
     }
 
     // This opt-in case runs only with the reviewed local plugin set, after the isolated GPU probe.
+    // Compare the desktop's actual defaults with the independently installed, hash-bound trial.
+    // No workflow contents or filenames leave the isolated library.
+    private async Task CheckTrialFixtures()
+    {
+        foreach (var (folder, gpu) in new[] { ("dependency-check", false), ("dependency-gpu", true) })
+        {
+            var library = Path.GetFullPath(Path.Combine("build/checks", folder));
+            var catalog = await Ipc.Work(new(library, "list"));
+            var trials = catalog.Workspaces.Where(w => w.Active.Trial != null).ToArray();
+            Require(trials.Length == 2, "Prepare both test copies first");
+            foreach (var item in trials)
+            {
+                var trial = item.Active.Trial!;
+                var original = catalog.Workspaces.Single(w => w.Active.Trial == null &&
+                    File.Exists(Path.Combine(w.Active.Path, "ComfyUI/user/default/workflows", trial.File)));
+                var bytes = WorkflowFile.Read(Path.Combine(original.Active.Path, "ComfyUI/user/default/workflows", trial.File));
+                Require(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)) == trial.Digest,
+                    "Trial did not use the selected workflow");
+                var graph = WorkflowGraph.Parse(bytes);
+                var report = WorkflowCheck.Analyze(graph, original, null);
+                var batch = WorkflowChoice.Merge(report.Findings.Select(f => new WorkflowChoice(f)));
+                Require(batch.Length == report.Findings.Length && batch.Single(b => b.Canvas).Nodes.Length == 0 &&
+                    batch.Select(b => b.Component).Append("ComfyUI").ToHashSet().SetEquals(item.Active.Sources.Keys),
+                    "Desktop offered different providers: " + string.Join(", ", report.Findings.Select(x => x.Title)));
+                var target = WorkflowPanel.TargetFor(graph, trial.File, trial.Digest);
+                Require(target.Nodes.Length == trial.Matched && target.Options.Length == trial.Options + trial.Missing.Length &&
+                    !target.Nodes.Any(WorkflowProviders.CanvasExtension) &&
+                    target.Options.Contains(new TrialOption("ModelAttentionBackend", "attention", "comfy kitchen attention")) &&
+                    (batch.Length == 1 || target.Options.Contains(new TrialOption("BasicScheduler", "scheduler", "beta57"))),
+                    "Different target or subgraph options in desktop");
+                var installed = WorkflowCheck.Analyze(graph, item, null);
+                Require(installed.CanvasControls == (batch.Length == 1 ? 4 : 2) &&
+                    trial.Matched == (batch.Length == 1 ? 13 : 23) && trial.Extensions == 1 && trial.Pending == 0 &&
+                    trial.Options == (batch.Length == 1 ? 3 : 4) - (gpu ? 0 : 1) &&
+                    (gpu ? trial.Missing.Length == 0 : trial.Missing is ["ModelAttentionBackend.attention = comfy kitchen attention"]),
+                    $"Unexpected desktop and trial match ({folder}, {batch.Length})");
+            }
+        }
+    }
+
     private async Task InstalledWorkflowSmoke(Func<string, Task> capture)
     {
         var folder = Path.GetFullPath("build/checks/工作流验收");

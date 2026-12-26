@@ -11,8 +11,8 @@ import catalog
 from workspace import action, checked, DATA_NAME
 
 mode = sys.argv[1:] or ["local-experience"]
-if mode not in (["local-experience"], ["home-resume"], ["home-review"]):
-    raise SystemExit("Expected local-experience, home-resume or home-review")
+if mode not in (["local-experience"], ["home-resume"], ["home-review"], ["install-test"], ["install-review"]):
+    raise SystemExit("Expected local-experience, home-resume, home-review, install-test or install-review")
 parent = root / "build/checks" / mode[0]
 source = checked((root / "测试样本/CPU-多工作区" if mode == ["local-experience"] else
                   root / "build/checks/local-experience") / DATA_NAME)
@@ -40,6 +40,9 @@ try:
         db.execute("INSERT INTO catalog VALUES(1,?)", (json.dumps(catalog.compact(dict(groups=[group], workspaces=[]))),))
 finally:
     db.close()
+if mode[0].startswith("install-"):
+    print("Ready for offline installation · no workspaces", group["python"], group["torch"])
+    sys.exit(0)
 for title in ["日常创作", "离线测试"]:
     result = action(dict(parent=str(parent), action="create", group=group["id"], name=title, plan={}))
     assert set(result["workspaces"][-1]["versions"][0]["sources"]) == {"ComfyUI"}

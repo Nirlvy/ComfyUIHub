@@ -20,6 +20,7 @@ public partial class WorkspacePage
             retry = queue.Add(request, "安装  ·  日常创作", "CPU   ·   Python 3.13", false);
         }
         else EndJob(false);
+        history.Start();
         runningTask = retry;
         queue.Set(retry, "处理中");
         Running = true;
@@ -32,7 +33,8 @@ public partial class WorkspacePage
     {
         EndJob(false);
         var row = runningTask ?? throw new InvalidOperationException("No active task");
-        queue!.Set(row, "失败", "下载中断，请检查镜像设置后重试。");
+        history.Add("失败");
+        queue!.Set(row, "失败", "下载中断，请检查镜像设置后重试。", history.Snapshot());
         runningTask = null;
         failedJob = row.Id;
         Running = false;
@@ -70,17 +72,28 @@ public partial class MainWindow
             Require(!GlobalTaskLabel.Text.Contains("SECRET") && !GlobalTaskLabel.Text.Contains("TOKEN_SENTINEL") &&
                 !GlobalTaskLabel.Text.Contains(root.FullName), "Untrusted transfer data in title bar");
             progress(sample);
+            progress(sample with { Offset = 3 * mb });
             stale(sample with { Stage = "重试", Speed = mb });
             Require(GlobalTaskLabel.Text.Contains("下载中") && GlobalTaskLabel.Text.Contains(Package.FormatSize(2 * mb) + "/s")
                 && page.Stage.Text.Contains("torch.whl"), "Missing speed or stale retry update");
+            Require(Home.InstallProgress.IsVisible && Home.Title.Text.Contains("日常创作") &&
+                !Browse.IsEnabled && page.QueueStats.Text.Contains("1 处理中"), "Missing in-progress first workspace");
             await capture("global-task-home");
+            Home.InstallProgress.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Require(current == QueueNav && page.LogPanel.IsVisible && (page.Tasks.SelectedItem as QueueEntry)?.Id == row.Id,
+                "First install status did not return to its log");
+            GoTo(HomeNav);
             Require(!GlobalTaskShortcut(Key.J, ModifierKeys.None) && GlobalTaskShortcut(Key.J, ModifierKeys.Control),
                 "Shortcut did not match Ctrl+J");
             Require(current == QueueNav && (page.Tasks.SelectedItem as QueueEntry)?.Id == row.Id &&
                 page.Job.IsVisible && page.JobDetails.Text.Contains("/s"), "Shortcut lost active task");
+            Require(page.LogPanel.IsVisible && page.LogLines.Text.Split("torch.whl").Length == 2 &&
+                !page.LogLines.Text.Contains("TOKEN_SENTINEL") && !page.LogLines.Text.Contains("SECRET") &&
+                !page.LogLines.Text.Contains("重试") && !page.LogLines.Text.Contains(root.FullName), "Repeated or unrelated progress");
             await capture("global-task-narrow");
             Require(page.Tasks.ActualHeight > 32, "Narrow queue list collapsed");
             page.Tasks.SelectedItem = page.Tasks.Items.OfType<QueueEntry>().Single(e => e.Id != row.Id);
+            Require(!page.LogLines.Text.Contains("torch.whl") && page.LogLines.Text.Contains("开始任务后"), "Log crossed tasks");
             GoTo(SettingsNav);
             progress(sample with { Stage = "验证运行时", Speed = 0 });
             Require(GlobalTaskLabel.Text.Contains("验证运行时") && !GlobalTaskLabel.Text.Contains("/s"), "Stale speed");
@@ -98,6 +111,8 @@ public partial class MainWindow
             await capture("global-task-failure");
             var disk = new QueueStore(root.FullName);
             disk.Read(page.CurrentCatalog);
+            Require(disk.Entries.Single(e => e.Id == row.Id).Steps is { } steps &&
+                steps.Any(l => l.Contains("验证运行时")) && steps.Last().EndsWith("失败"), "No saved task history");
             Require(disk.Entries.Count == 2 && disk.Entries.Single(e => e.Id == row.Id).Status == "失败",
                 "Title action started another task");
         }

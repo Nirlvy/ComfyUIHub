@@ -81,7 +81,9 @@
                         </StackPanel>
                     </Border>
                     <TextBlock x:Name="Title" Text="创建第一个工作区" TextTrimming="CharacterEllipsis" FontSize="26" FontWeight="SemiBold" Margin="0,8,0,7"/>
-                    <TextBlock Text="选择模板，确认运行环境后创建自己的工作区。" Style="{StaticResource Caption}"/>
+                    <TextBlock x:Name="WelcomeHint" Text="选择模板，确认运行环境后创建自己的工作区。" Style="{StaticResource Caption}"/>
+                    <ui:Button x:Name="InstallProgress" Content="查看进度" Click="ShowInstallation" Appearance="Primary"
+                               Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,10,0,0"/>
                 </StackPanel>
             </Grid>
           </Grid>
@@ -95,14 +97,14 @@
                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource Sym}" Text="&#xE7C3;"/>
                         <StackPanel><TextBlock FontWeight="SemiBold" Text="纯净工作区"/>
                             <TextBlock Text="仅安装本体和必需依赖，适合从零开始。" Style="{StaticResource Caption}" Margin="0,6,0,12"/>
-                            <ui:Button Content="复制纯净模板" Tag="clean" Click="UseTemplate" Appearance="Primary"/>
+                            <ui:Button Content="用纯净模板创建" Tag="clean" Click="UseTemplate" Appearance="Primary"/>
                         </StackPanel>
                     </DockPanel>
                     <DockPanel Margin="12,0,0,0">
                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource Sym}" Text="&#xE74C;"/>
                         <StackPanel><TextBlock FontWeight="SemiBold" Text="常用工作区"/>
                             <TextBlock Text="附带 Custom Scripts 画布增强和 GGUF 加载插件。" Style="{StaticResource Caption}" Margin="0,6,0,12"/>
-                            <ui:Button Content="复制常用模板" Tag="common" Click="UseTemplate"/>
+                            <ui:Button Content="用常用模板创建" Tag="common" Click="UseTemplate"/>
                         </StackPanel>
                     </DockPanel>
                 </UniformGrid>

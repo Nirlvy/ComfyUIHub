@@ -30,6 +30,7 @@ public partial class WorkspacePage
         }
     }
 
+    internal string? InstallingName => runningTask?.Request is { Action: "install" } installing ? installing.Name : null;
     internal bool CanSuspend => runningTask != null && control != null;
     internal bool ClosingAfterStop => closing;
 
@@ -51,12 +52,14 @@ public partial class WorkspacePage
         int waiting = entries.Count(x => x.Status == "等待中");
         int pending = entries.Count(x => x.Status is "待恢复" or "失败");
         int done = entries.Count(x => x.Status == "已完成");
-        QueueStats.Text = $"{waiting} 等待    ·    {pending} 待处理    ·    {done} 已完成";
+        int active = entries.Count(x => x.Status == "处理中");
+        QueueStats.Text = (active > 0 ? $"{active} 处理中   ·   " : "") +
+            $"{waiting} 等待   ·   {pending} 待处理   ·   {done} 已完成";
         QueueHint.Text = draining ? (stopAfter ? "当前任务结束后暂停队列" : "任务依次执行，每个任务最多同时下载 4 个文件。")
             : "选择待恢复或失败的任务可继续。重试会使用最新网络设置。";
-        var number = waiting + pending + entries.Count(x => x.Status == "处理中");
+        var number = waiting + pending + active;
         if (Window.GetWindow(this) is MainWindow owner)
-            owner.QueueNav.Content = number > 0 ? $"下载中心  ({number})" : "下载中心";
+            owner.UpdateQueueCount(number);
         select ??= SelectedTask?.Id;
         Tasks.ItemsSource = entries.OrderBy(x => x.Status switch
         {
@@ -86,7 +89,42 @@ public partial class WorkspacePage
         RemoveTask.IsEnabled = row != null && row.Status != "处理中";
         TaskInfo.Text = row == null ? "" : row.Detail + (row.Message == "" ? "" : "\n" + row.Message);
         TaskInfo.ToolTip = TaskInfo.Text;
+        ShowTaskLog.IsEnabled = row != null;
+        if (queue?.Entries.Count == 0) DisplayTaskLog(false);
+        else ShowSteps();
         UpdateTaskHeader();
+    }
+
+    private void SizeTaskLog(object sender, SizeChangedEventArgs e)
+    {
+        // Keep the selected task and its actions visible in a 940 × 620 window.
+        LogLines.Height = Math.Clamp(e.NewSize.Height - 295, 94, 288);
+    }
+
+    private void ToggleTaskLog(object sender, RoutedEventArgs e) =>
+        DisplayTaskLog(LogPanel.Visibility != Visibility.Visible);
+
+    internal void DisplayTaskLog(bool open)
+    {
+        LogPanel.Visibility = When(open);
+        CachePanel.Visibility = QueueSummary.Visibility = When(!open);
+        ShowTaskLog.Content = open ? "收起日志" : "查看日志";
+        ShowSteps();
+    }
+
+    private void ShowSteps()
+    {
+        if (LogPanel.Visibility != Visibility.Visible || SelectedTask is not { } row) return;
+        var lines = row.Id == runningTask?.Id ? history.Snapshot() : row.Steps;
+        LogTitle.Text = $"任务日志   ·   {row.Title}";
+        LogTitle.ToolTip = LogTitle.Text;
+        var offset = LogLines.VerticalOffset;
+        bool follow = offset < 1 || LogLines.Tag as string != row.Id;
+        LogLines.Tag = row.Id;
+        LogLines.Text = lines is { Length: > 0 } ? string.Join(Environment.NewLine, lines.Reverse()) :
+            row.Status == "等待中" ? "开始任务后将显示安装步骤。" : "这项任务暂无过程记录。";
+        if (follow) LogLines.ScrollToHome();
+        else LogLines.ScrollToVerticalOffset(offset);
     }
 
     private void UpdateTaskHeader()
@@ -154,6 +192,12 @@ public partial class WorkspacePage
             bool start = !onlyQueue && !Running && !draining && !Checking;
             var row = queue.Add(request, title, detail, start);
             RenderQueue(row.Id);
+            if (request.Action == "install" && Window.GetWindow(this) is MainWindow owner)
+            {
+                owner.GoTo(owner.QueueNav);
+                DisplayTaskLog(start);
+                Tasks.ScrollIntoView(Tasks.SelectedItem);
+            }
             if (start) return await Drain(row, false, success);
             Message($"已加入下载中心。{title}");
             return true;
@@ -171,12 +215,14 @@ public partial class WorkspacePage
             QueueEntry? row = first;
             while (row != null)
             {
-                queue.Set(row, "处理中");
+                queue.Set(row, "处理中", steps: []);
+                history.Start();
                 runningTask = row;
                 RenderQueue(row.Id);
                 bool ok = await Execute(row.Request, success);
                 var status = ok ? "已完成" : closing ? "待恢复" : cancelling ? "已取消" : "失败";
-                queue.Set(row, status, ok ? "" : State.Text);
+                history.Add(status);
+                queue.Set(row, status, ok ? "" : State.Text, history.Snapshot());
                 failedJob = ok ? null : row.Id;
                 if (!ok || !runAll || stopAfter) return ok;
                 row = queue.Entries.FirstOrDefault(x => x.Status == "等待中");
@@ -219,6 +265,7 @@ public partial class WorkspacePage
     {
         if (SelectedTask is not { CanRun: true } row) return;
         if (row.Status != "等待中" && !Confirm($"继续「{row.Title}」？\n{row.Detail}\n将复用已校验的下载文件。")) return;
+        DisplayTaskLog(true);
         await Drain(row, false);
     }
 

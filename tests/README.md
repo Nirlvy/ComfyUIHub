@@ -23,6 +23,30 @@ Invoke-HubUiCheck local-experience
 
 若已有 Node.js、Playwright 和 Microsoft Edge，可用 `Invoke-HubUiCheck local-browser` 替代最后一组。确保 Node 可解析 `require("playwright")`。这个可选检查把首次请求的地址交给临时无头 Edge，重启后刷新原标签，原端口被占用时在同一标签访问新地址。每一步都检查页面地址、画布可见性和标签数。测试不调用 Windows 默认浏览器关联，不使用个人浏览器配置。
 
+## 安装与任务记录
+
+先准备上面的 `local-experience` 和 Debug 程序。以下准备命令只复制 CPU 运行层和干净模板，工作区列表为空。每个模式仅在第一次使用前准备。安装与队列按钮会在测试目录真正创建工作区。默认使用已有的纯净 CPU 组合。仅在 install-test 中可选择 common 和 defaults，以内置镜像或官方源实际获取常用模板的两个小包。每一步返回窗口截图位置，可观察实际选择与状态。
+
+```powershell
+.\.tools\analysis\python.exe -I -B -X utf8 tests/prepare_experience.py install-test
+function Invoke-InstallStep([string]$Step) { ./tests/try_home.ps1 -Mode install-test -Step $Step }
+Invoke-InstallStep boot
+Invoke-InstallStep 用纯净模板创建
+Invoke-InstallStep 'name 日常练习'
+Invoke-InstallStep cpu
+Invoke-InstallStep 更改镜像
+Invoke-InstallStep official
+Invoke-InstallStep 保存并返回安装
+Invoke-InstallStep 安装并创建
+Invoke-InstallStep home
+Invoke-InstallStep task
+Invoke-InstallStep wait
+Invoke-InstallStep 查看工作区
+Invoke-InstallStep exit
+```
+
+`install-review` 另备独立副本。可用 `wide`、`narrow` 切换尺寸，`top` 点击顶栏，`row 2` 选择第二条记录，`task` 使用 Ctrl+J 的路由。实际 HTTP 下载与本地缓存复用分开验收，`global-tasks` 使用合成的进度回调核对速度、切页、记录归属和保存。
+
 ## 首页与工作流的手动试用
 
 先按上一节准备 CPU 测试样本和 Debug 程序。已有 `local-experience` 时，仅在目标目录尚不存在时运行以下准备命令。测试使用独立的 `build/checks/home-review`，该目录的「日常创作」含两份内置节点样例。选择 `home-resume` 可另建两套空白区，从网页手动保存样例。两个模式都只从测试库复制干净的运行层。

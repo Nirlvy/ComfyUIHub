@@ -16,8 +16,13 @@ public partial class MainWindow
         Width = 940; Height = 620;
         await LoadLibrary(root);
         await page.Detection;
-        Require(page.CurrentCatalog.Workspaces.Length == 2 &&
-            page.CurrentCatalog.Workspaces.All(w => w.Active.Sources.Count == 1), "Use prepare_experience.py with a clean CPU fixture");
+        bool installer = mode.StartsWith("install-");
+        Require((installer || page.CurrentCatalog.Workspaces.Length == 2) &&
+            page.CurrentCatalog.Groups.All(g => g.Device == "cpu") &&
+            page.CurrentCatalog.Workspaces.All(w => w.Active.Sources.Count == 1 ||
+                (mode == "install-test" && w.Active.Sources.Keys.ToHashSet().SetEquals(
+                    ["ComfyUI", "ComfyUI-GGUF", "ComfyUI-Custom-Scripts"]))),
+            "Use prepare_experience.py with the CPU fixture");
         string command = Path.Combine(root, "window.in");
         string response = Path.Combine(root, "window.out");
         string url = "";
@@ -43,6 +48,12 @@ public partial class MainWindow
                 File.Delete(command);
                 string message = "";
                 if (input == "exit") break;
+                if (installer && input is not ("exit" or "wide" or "narrow" or "screen" or "home"))
+                {
+                    message = await InstallStep(input);
+                    await RenderStep(message);
+                    continue;
+                }
                 switch (input)
                 {
                     case "wide": Width = 1250; Height = 820; break;
@@ -80,6 +91,7 @@ public partial class MainWindow
         }
         finally
         {
+            while (page.Running || page.WaitingForCache) await Task.Delay(100);
             if (Run.Active) await Run.StopService();
             page.RememberWorkspace();
         }

@@ -48,6 +48,7 @@ public partial class SettingsPanel : UserControl
 
     private void SwitchTab(object sender, RoutedEventArgs e)
     {
+        if (sender != NetworkTab) EndInstallNetwork();
         Startup.Visibility = sender == StartTab ? Visibility.Visible : Visibility.Collapsed;
         Folders.Visibility = sender == FolderTab ? Visibility.Visible : Visibility.Collapsed;
         Network.Visibility = sender == NetworkTab ? Visibility.Visible : Visibility.Collapsed;
@@ -86,12 +87,7 @@ public partial class SettingsPanel : UserControl
             invalidConfig = true;
             Tell("无法读取 HubSettings.json，暂用默认值。请检查配置后重新打开。", true);
         }
-        Mirror.SelectedIndex = Saved.Mode == "official" ? 1 : 0;
-        Proxy.SelectedIndex = Saved.Proxy switch { "" => 0, "system" => 1, _ => 2 };
-        ProxyAddress.Text = Proxy.SelectedIndex == 2 ? Saved.Proxy : "";
-        Pypi.Text = string.Join(Environment.NewLine, Saved.PypiMirrors ?? []);
-        TorchSources.Text = string.Join(Environment.NewLine, Saved.TorchMirrors ?? []);
-        NetworkHint();
+        LoadNetwork();
         Browser.IsChecked = Saved.Browser;
         Port.Text = Saved.Port.ToString();
         var previous = Path.Combine(parent, "ComfyUI-HubData", "models");
@@ -102,6 +98,44 @@ public partial class SettingsPanel : UserControl
         drafts.Clear();
         drafts.AddRange(Saved.Options);
         ShowProfile(Saved.Selected);
+    }
+
+    private void LoadNetwork()
+    {
+        Mirror.SelectedIndex = Saved.Mode == "official" ? 1 : 0;
+        Proxy.SelectedIndex = Saved.Proxy switch { "" => 0, "system" => 1, _ => 2 };
+        ProxyAddress.Text = Proxy.SelectedIndex == 2 ? Saved.Proxy : "";
+        Pypi.Text = string.Join(Environment.NewLine, Saved.PypiMirrors ?? []);
+        TorchSources.Text = string.Join(Environment.NewLine, Saved.TorchMirrors ?? []);
+        NetworkHint();
+    }
+
+    private bool installNetwork;
+
+    internal void EditInstallNetwork()
+    {
+        NetworkTab.IsChecked = true;
+        installNetwork = true;
+        BackToInstall.Visibility = Visibility.Visible;
+        SavePreferences.Content = "保存并返回安装";
+        Tell("仅保存镜像和代理，保留本次安装选择。");
+        Viewport.ScrollToHome();
+        Mirror.Focus();
+    }
+
+    internal void EndInstallNetwork()
+    {
+        if (!installNetwork) return;
+        installNetwork = false;
+        BackToInstall.Visibility = Visibility.Collapsed;
+        SavePreferences.Content = "保存设置";
+        Tell("启动设置与模型目录在下次启动时生效。");
+    }
+
+    private void DiscardNetwork(object sender, RoutedEventArgs e)
+    {
+        LoadNetwork();
+        Host.ReturnFromNetwork();
     }
 
     private void NetworkHint()
@@ -237,6 +271,12 @@ public partial class SettingsPanel : UserControl
         try
         {
             var n = ReadNetwork();
+            if (installNetwork)
+            {
+                Write(Saved with { Mode = n.Mode, Proxy = n.Proxy, PypiMirrors = n.PypiMirrors, TorchMirrors = n.TorchMirrors });
+                Host.ReturnFromNetwork();
+                return;
+            }
             if (!ushort.TryParse(Port.Text, out ushort port)) throw new InvalidDataException("端口应为 0 至 65535。");
             drafts[editing] = Draft();
             foreach (var p in drafts) p.Arguments(false);

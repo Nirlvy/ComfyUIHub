@@ -59,8 +59,7 @@ public partial class HomePage : UserControl
         {
             revision = null;
             ClearRecent();
-            Title.Text = "创建第一个工作区";
-            State.Text = "首次使用";
+            ShowFirstInstall(host.InstallingName);
             StateDot.Fill = new SolidColorBrush(Color.FromRgb(0, 103, 192));
             StateBadge.Background = new SolidColorBrush(Color.FromRgb(216, 235, 252));
             State.Foreground = new SolidColorBrush(Color.FromRgb(32, 74, 115));
@@ -194,6 +193,20 @@ public partial class HomePage : UserControl
     }
 
     private void ChoiceChanged(object sender, SelectionChangedEventArgs e) => UpdateLaunch();
+    internal void ShowFirstInstall(string? name)
+    {
+        if (Hero.Visibility != Visibility.Visible) return;
+        bool busy = name != null;
+        Title.Text = busy ? $"正在创建「{name}」" : "创建第一个工作区";
+        Title.ToolTip = Title.Text;
+        State.Text = busy ? "安装中" : "首次使用";
+        WelcomeHint.Text = busy ? "安装完成后，工作区会显示在这里。" : "选择模板，确认运行环境后创建自己的工作区。";
+        InstallProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        Welcome.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ShowInstallation(object sender, RoutedEventArgs e) => WindowHost.ReturnToTask();
+
     private void UseTemplate(object sender, RoutedEventArgs e) => Host.ChooseTemplate(sender, e);
     private void OpenEnvironment(object sender, RoutedEventArgs e) => WindowHost.InstallNav.IsChecked = true;
     private void OpenArgs(object sender, RoutedEventArgs e) => WindowHost.GoTo(WindowHost.SettingsNav);

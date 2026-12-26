@@ -29,10 +29,24 @@ public partial class WorkspacePage
     private void GoToNetwork(object sender, RoutedEventArgs e)
     {
         ((MainWindow)Owner).GoTo(((MainWindow)Owner).SettingsNav);
-        Settings.NetworkTab.IsChecked = true;
+        Settings.EditInstallNetwork();
     }
 
-    private void ViewWorkspaces(object sender, RoutedEventArgs e) => ((MainWindow)Owner).GoTo(((MainWindow)Owner).WorkNav);
+    internal void ReturnFromNetwork()
+    {
+        ViewInstaller(this, new());
+        EditMirror.Focus();
+    }
+
+    private void ViewWorkspaces(object sender, RoutedEventArgs e)
+    {
+        if (sender == ToWork)
+        {
+            if (completedWorkspace != null) SelectWorkspace(completedWorkspace);
+            DismissJob(sender, e);
+        }
+        ((MainWindow)Owner).GoTo(((MainWindow)Owner).WorkNav);
+    }
     internal void ViewVersions(object sender, RoutedEventArgs e) => ((MainWindow)Owner).GoTo(((MainWindow)Owner).VersionNav);
 
     internal void SetMode(bool install, bool showQueue, bool versions, bool settings)
@@ -50,10 +64,22 @@ public partial class WorkspacePage
         }
         if (versions) VersionPage.RefreshState();
         if (settings) Settings.ShowArgs();
+        else Settings.EndInstallNetwork();
         installing = install;
         WorkspaceBody.ScrollToHome();
+        if (install && InstallName.Text.Length == 0) SuggestName();
         if (install && hardware == null && !detecting) Detection = Detect();
         Render();
+    }
+
+    private void SuggestName()
+    {
+        var occupied = catalog.Workspaces.Select(x => x.Name)
+            .Concat(queue?.Entries.Where(x => x.Request.Action == "install" && x.CanRun)
+                .Select(x => x.Request.Name) ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var value = "我的工作区";
+        for (int i = 2; occupied.Contains(value); i++) value = $"我的工作区 {i}";
+        InstallName.Text = value;
     }
 
     private void MaintenanceTab(object sender, RoutedEventArgs e)
@@ -145,7 +171,7 @@ public partial class WorkspacePage
             Device.SelectedValue = key;
             string? problem = hardware.Incompatible(key);
             Advice.Text = problem != null ? problem + " 建议改用 " + HardwareReport.Label(recommended) + "。" :
-                !auto ? $"本机推荐 Python {py}  ·  PyTorch {torch}  ·  {HardwareReport.Label(recommended)}" :
+                !auto ? $"本次使用 {HardwareReport.Label(key)}。本机推荐 Python {py}  ·  PyTorch {torch}  ·  {HardwareReport.Label(recommended)}" :
                 key == "cpu" ? "当前硬件或驱动信息不足以推荐 CUDA。可在上方手动指定版本。" :
                 "已按显卡架构和驱动选择版本。CUDA 运行库随 PyTorch 安装，保留现有系统驱动。";
             Advice.Foreground = problem != null ? Brushes.Firebrick : new SolidColorBrush(Color.FromRgb(73,99,123));
@@ -168,7 +194,7 @@ public partial class WorkspacePage
                 Space.Foreground = gib < reserve ? Brushes.Firebrick : Advice.Foreground;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            Space.Text = $"首次安装建议预留 {reserve} GiB{free}   ·   模型另行准备";
+            Space.Text = $"首次建议预留 {reserve} GiB{free}\n安装将验证 Python 和 PyTorch，模型另行准备。";
         }
         finally { updating = false; }
         EstimateDownload();
@@ -212,8 +238,16 @@ public partial class WorkspacePage
             (RuntimeProblem(w) ?? $"{catalog.Workspaces.Count(x => catalog.Groups.Single(r => r.Id == x.Active.Group).PythonId == g.PythonId)} 个工作区使用此 Python。启动前会核验文件与版本。")
             : "Hub 自带的管理用 Python 仅用于安装和检查，不参与工作区运行。";
         Bundled.Text = BundledFile("core.zip") ? "ComfyUI 0.41.0 安装包已内置。模型另行准备。" : "本体需下载。";
-        NetworkSummary.Text = (Settings.Saved.Mode == "official" ? "仅使用官方源" : "中国大陆镜像优先，官方源回退") +
-            (Settings.Saved.Proxy == "" ? "    ·    直连" : "    ·    使用代理");
+        StoragePath.Text = DataRoot;
+        OpenStorage.ToolTip = Directory.Exists(DataRoot) ? DataRoot : $"安装时创建数据目录，先打开软件目录 {parent}";
+        var settings = Settings.Saved;
+        bool official = settings.Mode == "official";
+        NetworkSummary.Text = (official ? "仅使用官方源" : "中国大陆镜像优先，官方源回退") +
+            (settings.Proxy switch { "" => "   ·   直连", "system" => "   ·   系统代理", _ => "   ·   HTTP 代理" });
+        static string First(string[]? list, string fallback) =>
+            list is [var url, ..] && Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : fallback;
+        SourceNames.Text = official ? "Python 包 · PyPI     PyTorch · 官方" :
+            $"Python 包 · {First(settings.PypiMirrors, "清华 TUNA")}     PyTorch · {First(settings.TorchMirrors, "上海交大")}";
         if (AssetsTab.IsChecked == true) Assets.Read(catalog);
         EstimateDownload();
     }
@@ -225,25 +259,27 @@ public partial class WorkspacePage
         var profile = wheelLock.GetProperty(python);
         var list = profile.GetProperty("base").EnumerateObject().Concat(
             profile.GetProperty("torch").GetProperty(torch).GetProperty(device).EnumerateObject()).ToArray();
-        var installed = catalog.Groups.FirstOrDefault(g => g.Device == device && g.Python == python &&
+        var installed = catalog.Groups.FirstOrDefault(g => !g.Variant && g.Device == device && g.Python == python &&
             g.Source == "ComfyUI 0.41.0" && list.All(x => g.Packages.GetValueOrDefault(x.Name) == x.Value.GetProperty("version").GetString()));
-        var needed = installed == null ? list.AsEnumerable() : [];
-        if (TemplateChoice.SelectedIndex == 1) needed = needed.Concat(profile.GetProperty("plugins").EnumerateObject());
+        // bootstrap.prepare stages the base downloads. add_plugins retains template wheels in the repository.
+        var needed = installed == null ? list.Select(x => (Package: x, Folder: "downloads")) : [];
+        if (TemplateChoice.SelectedIndex == 1)
+            needed = needed.Concat(profile.GetProperty("plugins").EnumerateObject().Select(x => (x, "wheels")));
         long total = 0, downloaded = 0;
-        foreach (var item in needed)
+        foreach (var (item, folder) in needed)
         {
             var value = item.Value;
             long size = value.GetProperty("size").GetInt64();
             var url = new Uri(value.GetProperty("url").GetString()!);
-            string file = Path.Combine(DataRoot, "downloads", value.GetProperty("sha256").GetString()!,
+            string file = Path.Combine(DataRoot, folder, value.GetProperty("sha256").GetString()!,
                 Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath)));
             var cache = new FileInfo(file);
             if (cache.Exists && cache.Length == size) downloaded += size;
             else total += size;
         }
         string ready = installed != null ? "复用已安装的运行环境" : HasMatchingPython(python) ? "本机已安装此 Python，需准备所选组合" : "首次安装此组合";
-        Estimate.Text = ready + (downloaded > 0 ? $"    ·    已下载待校验 {Package.FormatSize(downloaded)}" : "") +
-            (total > 0 ? $"    ·    预计下载 {Package.FormatSize(total)}" : "    ·    所需依赖均在本机");
+        Estimate.Text = "ComfyUI 0.41.0    ·    " + ready + (downloaded > 0 ? $"    ·    已下载待校验 {Package.FormatSize(downloaded)}" : "") +
+            (total > 0 ? $"    ·    预计下载 {Package.FormatSize(total)}" : "    ·    预计下载 0 B，依赖均在本机");
         bool HasMatchingPython(string version) => catalog.Groups.Any(g => g.Python == version && HasPython(g));
     }
 }

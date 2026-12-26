@@ -349,16 +349,13 @@ public partial class WorkspacePage : UserControl
         var template = common ? "常用工作区" : "纯净工作区";
         var plugins = common ? new[] { "ComfyUI-Custom-Scripts", "ComfyUI-GGUF" } : [];
         var warning = hardware.Incompatible(device);
-        var name = Prompt(onlyQueue ? "添加安装任务" : "复制" + template,
-            $"新建可编辑副本，保留只读模板。\nPython {PythonChoice.Text}   ·   PyTorch {TorchChoice.Text}   ·   {HardwareReport.Label(device)}\n" +
-            (common ? "插件   Custom Scripts、GGUF\n" : "不安装第三方插件。\n") +
-            (warning == null ? "" : warning + " 继续安装可能无法启动。\n") +
-            Estimate.Text + "\n验证时将运行受管 Python 和 PyTorch。");
-        if (name == null) return;
+        var name = InstallName.Text.Trim();
+        if (name.Length == 0) { Message("请填写工作区名称。", true); InstallName.Focus(); return; }
+        if (warning != null && !Confirm(warning + " 继续安装可能无法启动。仍要使用所选后端吗？")) return;
         if (name is "纯净工作区" or "常用工作区" || catalog.Workspaces.Any(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
         { Message("名称已使用，请为副本选择新的名称。", true); return; }
-        await Submit(new(parent, "install", name, device, new(plugins, [], true), Python: PythonChoice.Text,
-            Torch: TorchChoice.Text, Template: common ? "common" : "clean"), $"已从{template}创建「{name}」。请在共享模型库中准备模型。", onlyQueue);
+        if (await Submit(new(parent, "install", name, device, new(plugins, [], true), Python: PythonChoice.Text,
+            Torch: TorchChoice.Text, Template: common ? "common" : "clean"), $"已从{template}创建「{name}」。请在共享模型库中准备模型。", onlyQueue) && InstallName.Text.Trim() == name) SuggestName();
     }
 
     internal async void AddWorkspace(object sender, RoutedEventArgs e)
@@ -431,6 +428,7 @@ public partial class WorkspacePage : UserControl
             string path = key switch
             {
                 "root" => Scanner.CheckedPath(parent),
+                "storage" => Scanner.CheckedPath(Directory.Exists(DataRoot) ? DataRoot : parent),
                 "models" => WorkspaceFiles.SharedModels(parent),
                 "version" when Item != null => Scanner.CheckedPath(Item.Active.Path),
                 _ when Item != null => new WorkspaceFiles(parent, Item).Folder(key),

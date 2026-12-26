@@ -6,17 +6,17 @@ namespace Hub;
 // Only these reviewed provider IDs have a default repository. Unknown identifiers remain search hints.
 internal sealed class WorkflowChoice : INotifyPropertyChanged
 {
-    private sealed record Source(string Repo, string UserHint, string Glyph, string Color, string Tint);
+    private sealed record Source(string UserHint, string Glyph, string Color, string Tint);
     private static readonly Dictionary<string, Source> Known = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["ComfyUI-PerfectVideoResolution"] = new("huchukato/ComfyUI-PerfectVideoResolution", "设置视频宽高", "\uE9A6", "#056AC9", "#E2F0FF"),
-        ["ComfyUI-Pixaroma"] = new("pixaroma/ComfyUI-Pixaroma", "种子、计时和视频保存等节点", "\uE8B2", "#6753C9", "#F0EAFF"),
-        ["ComfyUI-QwenVL-Mod"] = new("huchukato/ComfyUI-QwenVL-Mod", "解析视频提示词 · QwenVL_Unified", "\uE8BD", "#007E78", "#DDF5F2"),
-        ["rgthree-comfy"] = new("rgthree/rgthree-comfy", "启用画布分组开关", "\uE9D9", "#C8336C", "#FFE8F0"),
-        ["RES4LYF"] = new("ClownsharkBatwing/RES4LYF", "提供额外调度器选项", "\uE9D2", "#AE6100", "#FFF0DA"),
-        ["ComfyUI-GGUF"] = new("city96/ComfyUI-GGUF", "加载 GGUF 权重", "\uE7B8", "#005FB0", "#E5F1FF"),
-        ["ComfyUI-Custom-Scripts"] = new("pythongosssss/ComfyUI-Custom-Scripts", "扩展画布功能", "\uE713", "#146D90", "#E0F2FC"),
-        ["ComfyUI-VideoHelperSuite"] = new("Kosinkadink/ComfyUI-VideoHelperSuite", "视频读写与处理", "\uE8B2", "#6753C9", "#F0EAFF")
+        ["ComfyUI-PerfectVideoResolution"] = new("设置视频宽高", "\uE9A6", "#056AC9", "#E2F0FF"),
+        ["ComfyUI-Pixaroma"] = new("种子、计时和视频保存等节点", "\uE8B2", "#6753C9", "#F0EAFF"),
+        ["ComfyUI-QwenVL-Mod"] = new("解析视频提示词 · QwenVL_Unified", "\uE8BD", "#007E78", "#DDF5F2"),
+        ["rgthree-comfy"] = new("画布标签和分组开关", "\uE9D9", "#C8336C", "#FFE8F0"),
+        ["RES4LYF"] = new("提供额外调度器选项", "\uE9D2", "#AE6100", "#FFF0DA"),
+        ["ComfyUI-GGUF"] = new("加载 GGUF 权重", "\uE7B8", "#005FB0", "#E5F1FF"),
+        ["ComfyUI-Custom-Scripts"] = new("扩展画布功能", "\uE713", "#146D90", "#E0F2FC"),
+        ["ComfyUI-VideoHelperSuite"] = new("视频读写与处理", "\uE8B2", "#6753C9", "#F0EAFF")
     };
 
     public WorkflowFinding Item { get; }
@@ -66,7 +66,7 @@ internal sealed class WorkflowChoice : INotifyPropertyChanged
     {
         Item = item;
         known = Known.GetValueOrDefault(Name);
-        Repo = known?.Repo;
+        Repo = WorkflowProviders.DefaultRepo(Name);
         picked = Selectable && Item.Area != WorkflowArea.Skipped && known != null;
     }
 

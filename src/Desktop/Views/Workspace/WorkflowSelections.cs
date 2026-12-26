@@ -27,13 +27,18 @@ public partial class WorkflowPanel
         preview = null;
     }
 
-    private void SetSelections(WorkflowGraph graph, WorkflowReport report, WorkspaceItem workspace, Row file, string digest)
+    internal static WorkflowTarget TargetFor(WorkflowGraph graph, string name, string digest)
     {
         var nodes = graph.Nodes.Where(n => !n.Skipped && n.Type is not ("Note" or "MarkdownNote" or "Reroute" or
-            "PrimitiveNode" or "Fast Groups Bypasser (rgthree)" or "Fast Groups Muter (rgthree)")).ToArray();
-        target = new(file.Name.Replace('\\', '/'), digest, nodes.Select(n => n.Type).Distinct().ToArray(),
+            "PrimitiveNode") && !WorkflowProviders.CanvasExtension(n.Type)).ToArray();
+        return new(name.Replace('\\', '/'), digest, nodes.Select(n => n.Type).Distinct().ToArray(),
             nodes.SelectMany(n => n.Options.Where(o => o.Value != null).Select(o => new TrialOption(n.Type, o.Field, o.Value!)))
                  .Distinct().ToArray(), 0);
+    }
+
+    private void SetSelections(WorkflowGraph graph, WorkflowReport report, WorkspaceItem workspace, Row file, string digest)
+    {
+        target = TargetFor(graph, file.Name, digest);
         key = $"{workspace.Id}:{workspace.Current}:{file.Path}:{digest}";
         if (!remembered.TryGetValue(key, out var states))
         {
