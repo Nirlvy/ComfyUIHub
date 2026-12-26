@@ -119,6 +119,31 @@ $hub = '.\build\bin\Debug\net10.0-windows\win-x64\ComfyUI.Hub.exe'
 
 快照界面使用独立的 `build/checks/snapshot-ui-09`。恢复测试使用项目随附的 CPython 与带版本号的合成 torch 模块，核对启动器、解释器来源、导入路径、包版本和快照内容。它不覆盖张量计算或 GPU 推理。目录联接测试要求能在本机临时目录建立 NTFS 联接。
 
+## 本体版本与子图实参
+
+Debug 模式的 `workflow-check` 覆盖普通画布、API、同一子图多实例、嵌套、代理控件、已知常量、动态输入、冲突来源和本体版本。用 `workflow-survey` 可对已有公开样本做离线回归。版本表只接受已核对的提交。以下命令读取上游本机 Git 标签和源码，不加载节点或执行插件。
+
+```powershell
+$checkout = Read-Host '上游 ComfyUI 本机 Git 目录'
+.\.tools\analysis\python.exe -I -B -X utf8 scripts/verify-core-capabilities.py $checkout
+```
+
+对照数据位于 `src/Desktop/Services/Workflows/WorkflowCoreData.cs`。更新前先检查脚本的标签区间、节点注册方式、控件顺序和选项是否有移除，再用 `--emit` 比较。不要按工作流里某个节点的 `ver` 推断本体下限。
+
+**可选的本机双文件验收**
+
+只使用新的 `build/checks/capability-gpu-*` 测试库，设置 `HUB_TEST_LIBRARY` 为该库绝对路径。准备一个名为「同区图像和视频」的干净 CUDA 工作区，起始本体 0.41.0。把两份事先核对过的原始 JSON 副本放进库下的「待导入」，按文件名排序分别为 MiniMax H3 视频和 Moody MOSS 图片。逐步运行 `--smoke-features` 下列模式，等进程退出后核对返回码和库内的 `result.txt`。这些模式只编入 Debug 版。
+
+| 模式 | 行为与核对点 |
+| --- | --- |
+| `workflow-compat` | 导入两份文件，核对 `moss_image`、`beta57`、单份和合并提示，以及进入版本页后组合未变。 |
+| `workflow-compat-install` | `HUB_TEST_PLUGINS` 下需有已审核的 ComfyUI-PerfectVideoResolution、ComfyUI-Pixaroma、ComfyUI-QwenVL-Mod、rgthree-comfy 和 RES4LYF 目录。此步骤实际切换到 0.42.0，合并安装并检查快照，可能联网解析和下载依赖。 |
+| `workflow-compat-encoder` | 检查补装入口不会默认安装。预览并确认安装 `imageio-ffmpeg`，检查手动保护。前三步检查服务从未启动。 |
+| `workflow-compat-run` | 设置 `HUB_TEST_MODELS` 指向本机测试模型库。此步骤会启动 ComfyUI 并加载上述插件。等库中生成 `service.txt` 后，使用其中地址在受控客户端单独提交审阅过的执行图。按任务号和服务进程核对采样、输出及解码，完成后在测试库新建 `stop.txt` 结束。此模式本身不提交工作流。 |
+| `workflow-compat-inspect` | 停止后复查原文件、参数覆盖与版本提示归并。可在同一测试库放入本次 `/object_info` 返回的 `service-nodes.json` 和实际提交的 `image.api.json`、`video.api.json` 节点字典。逐节点比较原图静态值与执行图值，回放数据只用于测试断言。 |
+
+保存实际输出时记录替换的本机权重、提示词及启用分支。真实文件与服务响应不随仓库提供。首页独立合成库的 `home-review` 还支持 `moved-recent` 和 `recent-inventory`，分别检查已移走的文件不会误选另一份、盘点后首页与详情页结论一致。
+
 ## 提交前检查
 
 ```powershell
